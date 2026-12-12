@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Image,
   Linking,
@@ -42,6 +42,9 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
   const { places } = usePlaces();
   const {
     plan,
+    savedItineraries,
+    openSavedItinerary,
+    saveCurrentPlan,
     clearPlan,
     moveItem,
     removeItem,
@@ -53,11 +56,6 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
   const [activeDayIndex, setActiveDayIndex] = useState(0);
   const [addOpen, setAddOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-
-  // Giữ tab ngày hợp lệ khi lịch trình thay đổi
-  useEffect(() => {
-    if (plan && activeDayIndex >= plan.days.length) setActiveDayIndex(0);
-  }, [plan, activeDayIndex]);
 
   // ---------- TRẠNG THÁI RỖNG ----------
   if (!plan) {
@@ -77,6 +75,16 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
           <Ionicons name="sparkles" size={16} color="#fff" />
           <Text style={styles.emptyBtnText}>{t('itin_empty_btn')}</Text>
         </ScalePress>
+        {savedItineraries.map((saved) => (
+          <ScalePress
+            key={saved.id}
+            style={{ width: '100%', maxWidth: 420, marginTop: 10, padding: 14, borderRadius: 14, backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border }}
+            onPress={() => openSavedItinerary(saved.id)}
+          >
+            <Text style={{ color: theme.text, fontWeight: '700' }}>{saved.title}</Text>
+            <Text style={{ color: theme.textMuted, fontSize: 12, marginTop: 4 }}>{saved.days} ngày · {formatCurrency(saved.total_cost)}</Text>
+          </ScalePress>
+        ))}
       </View>
     );
   }
@@ -118,7 +126,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
     ]);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!user) {
       Alert.alert('Yêu cầu đăng nhập', 'Bạn cần đăng nhập để lưu lịch trình.', [
         { text: 'Để sau', style: 'cancel' },
@@ -126,7 +134,14 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
       ]);
       return;
     }
-    Alert.alert('Đã lưu!', 'Lịch trình đã được lưu vào tài khoản của bạn.');
+    try {
+      const ok = await saveCurrentPlan();
+      if (ok) {
+        Alert.alert('Đã lưu!', 'Lịch trình đã được lưu vào tài khoản của bạn trên hệ thống.');
+      }
+    } catch (error) {
+      Alert.alert('Lỗi lưu lịch trình', error instanceof Error ? error.message : 'Vui lòng thử lại sau.');
+    }
   };
 
   // Địa điểm có thể thêm: active, chưa có trong ngày, ưu tiên cùng khu vực
@@ -406,7 +421,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
           <View style={[styles.dayEmpty, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <Ionicons name="calendar-outline" size={30} color={theme.textSub} />
             <Text style={[styles.dayEmptyText, { color: theme.textMuted }]}>
-              Ngày này chưa có điểm nào. Bấm "Thêm điểm" hoặc "Tạo lại ngày này".
+              Ngày này chưa có điểm nào. Bấm &quot;Thêm điểm&quot; hoặc &quot;Tạo lại ngày này&quot;.
             </Text>
           </View>
         ) : (

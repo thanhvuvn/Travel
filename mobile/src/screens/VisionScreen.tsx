@@ -16,6 +16,9 @@ import { useTheme } from '../context/ThemeContext';
 import { FadeInView, LaserSweep, PulseView, ScalePress } from '../components/AnimatedUI';
 import { MOCK_SPECIALTIES, VisionSampleKey } from '../data/mockSpecialties';
 import { Alert } from '../utils/dialog';
+import * as ImagePicker from 'expo-image-picker';
+import { analyzeVision, VisionAnalysisResponse } from '../services/aiApi';
+import { formatCurrency } from '../utils/format';
 
 interface VisionScreenProps {
   onAddToItinerary?: () => void;
@@ -35,6 +38,8 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
     setActiveVisionSample,
   } = useAppData();
   const [isScanning, setIsScanning] = useState(false);
+  const [customImageUri, setCustomImageUri] = useState<string | null>(null);
+  const [analysis, setAnalysis] = useState<VisionAnalysisResponse | null>(null);
 
   const sampleImages: Record<
     VisionSampleKey,
@@ -147,7 +152,11 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
   const currentSample = sampleImages[activeVisionSample] ?? sampleImages.miquang;
 
   const handleAdd = () => {
-    const placeId = currentSample.placeId;
+    if (customImageUri && !analysis?.matchedPlace) {
+      Alert.alert(isVietnamese ? 'Chưa tìm thấy địa điểm phù hợp' : 'No matching place found', isVietnamese ? 'Ảnh này chưa khớp với địa điểm nào đang hoạt động.' : 'This image did not match an active place.');
+      return;
+    }
+    const placeId = analysis?.matchedPlace?.id ?? currentSample.placeId;
     const place = places.find((p) => p.id === placeId);
     if (!place || !place.is_active) {
       Alert.alert('Không khả dụng', 'Địa điểm này đang tạm ẩn khỏi hệ thống.');
@@ -200,12 +209,43 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
     );
   }
 
-  const triggerScan = (key: VisionSampleKey) => {
+  const scanSample = async (key: VisionSampleKey) => {
     setActiveVisionSample(key);
+    setCustomImageUri(null);
     setIsScanning(true);
-    setTimeout(() => {
+    try {
+      setAnalysis(await analyzeVision({ sampleKey: key }));
+    } catch (error) {
+      Alert.alert(isVietnamese ? 'Không thể phân tích ảnh' : 'Could not analyze image', error instanceof Error ? error.message : 'Please try again.');
+      setAnalysis(null);
+    } finally {
       setIsScanning(false);
-    }, 900);
+    }
+  };
+
+  const scanPickedImage = async (useCamera: boolean) => {
+    try {
+      const permission = useCamera
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert(isVietnamese ? 'Cần quyền truy cập' : 'Permission required', isVietnamese ? 'Hãy cấp quyền để chọn hoặc chụp ảnh.' : 'Allow access to choose or take a photo.');
+        return;
+      }
+      const result = useCamera
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], allowsEditing: true, quality: 0.65, base64: true })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, quality: 0.65, base64: true });
+      if (result.canceled || !result.assets[0]?.base64) return;
+      const asset = result.assets[0];
+      setCustomImageUri(asset.uri);
+      setAnalysis(null);
+      setIsScanning(true);
+      setAnalysis(await analyzeVision({ imageBase64: asset.base64 ?? undefined, mimeType: asset.mimeType ?? 'image/jpeg' }));
+    } catch (error) {
+      Alert.alert(isVietnamese ? 'Không thể phân tích ảnh' : 'Could not analyze image', error instanceof Error ? error.message : 'Please try again.');
+    } finally {
+      setIsScanning(false);
+    }
   };
 
   const sampleKeys: VisionSampleKey[] = [
@@ -238,7 +278,7 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <View style={styles.viewfinderContainer}>
-          <Image source={{ uri: currentSample.url }} style={styles.previewImage} />
+          <Image source={{ uri: customImageUri ?? currentSample.url }} style={styles.previewImage} />
           <LaserSweep color={theme.accent} height={216} fast={isScanning} />
 
           <View style={[styles.corner, styles.cornerTL, { borderColor: theme.accent }]} />
@@ -266,22 +306,16 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
             <Text style={[styles.switcherLabel, { color: theme.textSub, marginBottom: 0 }]}>
               {t('vision_pick_sample')}
             </Text>
-            <TouchableOpacity
-              onPress={() =>
-                Alert.alert(
-                  'Camera',
-                  isVietnamese
-                    ? 'Tính năng mở expo-image-picker để chọn ảnh từ máy thật.'
-                    : 'Opens expo-image-picker to choose a real photo from your device.'
-                )
-              }
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
-            >
-              <Ionicons name="camera-outline" size={13} color={theme.primaryLight} />
-              <Text style={{ fontSize: 10, fontWeight: '700', color: theme.primaryLight }}>
-                {t('vision_upload')}
-              </Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', gap: 14 }}>
+              <TouchableOpacity onPress={() => scanPickedImage(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Ionicons name="camera-outline" size={13} color={theme.primaryLight} />
+                <Text style={{ fontSize: 10, fontWeight: '700', color: theme.primaryLight }}>{isVietnamese ? 'Chụp ảnh' : 'Take photo'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => scanPickedImage(false)} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Ionicons name="images-outline" size={13} color={theme.primaryLight} />
+                <Text style={{ fontSize: 10, fontWeight: '700', color: theme.primaryLight }}>{t('vision_upload')}</Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
           <ScrollView
@@ -303,7 +337,7 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
                       borderColor: theme.primaryLight,
                     },
                   ]}
-                  onPress={() => triggerScan(key)}
+                  onPress={() => scanSample(key)}
                 >
                   <Text style={styles.sampleBtnEmoji}>{item.emoji}</Text>
                   <Text
@@ -338,7 +372,7 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
           </PulseView>
         ) : (
           <FadeInView
-            triggerKey={activeVisionSample}
+              triggerKey={`${activeVisionSample}-${analysis?.title ?? ''}`}
             duration={300}
             slideOffset={12}
             style={[
@@ -349,21 +383,21 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
             <View style={styles.resultHeader}>
               <View style={[styles.categoryBadge, { backgroundColor: theme.blueLight }]}>
                 <Text style={[styles.categoryBadgeText, { color: theme.primaryLight }]}>
-                  {currentSample.category}
+                  {analysis ? (analysis.matchedPlace?.category ?? (isVietnamese ? 'Chưa khớp địa điểm' : 'No place match')) : currentSample.category}
                 </Text>
               </View>
               <View style={styles.confidenceBadge}>
                 <Ionicons name="flash" size={12} color={theme.emerald} />
                 <Text style={[styles.confidenceText, { color: theme.emerald }]}>
-                  {t('vision_confidence')} {currentSample.confidence}%
+                  {t('vision_confidence')} {analysis?.confidence ?? currentSample.confidence}%
                 </Text>
               </View>
             </View>
 
-            <Text style={[styles.resultTitle, { color: theme.text }]}>{currentSample.title}</Text>
-            <Text style={[styles.resultDesc, { color: theme.textMuted }]}>{currentSample.desc}</Text>
+            <Text style={[styles.resultTitle, { color: theme.text }]}>{analysis?.title ?? currentSample.title}</Text>
+            <Text style={[styles.resultDesc, { color: theme.textMuted }]}>{analysis?.description ?? currentSample.desc}</Text>
 
-            {currentSample.howToEat && (
+            {(analysis?.howToEat || currentSample.howToEat) && (
               <View
                 style={[
                   styles.howToEatBox,
@@ -374,7 +408,7 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
                   {t('vision_how_to_eat')}
                 </Text>
                 <Text style={{ fontSize: 10, color: theme.text, lineHeight: 15, marginTop: 2 }}>
-                  {currentSample.howToEat}
+                  {analysis?.howToEat ?? currentSample.howToEat}
                 </Text>
               </View>
             )}
@@ -391,14 +425,14 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
               >
                 <View style={{ flex: 1, paddingRight: 8 }}>
                   <Text style={[styles.matchedName, { color: theme.text }]}>
-                    {currentSample.matchedPlace.name}
+                    {analysis ? (analysis.matchedPlace?.name ?? (isVietnamese ? 'Chưa có quán gợi ý' : 'No suggested place')) : currentSample.matchedPlace.name}
                   </Text>
                   <Text style={[styles.matchedAddress, { color: theme.textSub }]}>
-                    {currentSample.matchedPlace.address}
+                    {analysis ? (analysis.story || analysis.description) : currentSample.matchedPlace.address}
                   </Text>
                   <View style={styles.matchedMeta}>
                     <Text style={[styles.matchedCost, { color: theme.emerald }]}>
-                      {currentSample.matchedPlace.cost}
+                      {analysis ? (analysis.matchedPlace ? formatCurrency(analysis.matchedPlace.avg_cost) : '—') : currentSample.matchedPlace.cost}
                     </Text>
                     <Text style={[styles.matchedDistance, { color: theme.textMuted }]}>
                       • Cách bạn {currentSample.matchedPlace.distance}

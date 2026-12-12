@@ -14,14 +14,15 @@ export async function saveToken(value: string | null) {
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message); }
 }
-export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function apiRequest<T>(path: string, options: RequestInit & { timeoutMs?: number } = {}): Promise<T> {
+  const { timeoutMs = 15000, ...requestOptions } = options;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const requestToken = token;
   try {
     const response = await fetch(`${API_BASE_URL}${path}`, {
-      ...options, signal: controller.signal,
-      headers: { 'Content-Type': 'application/json', ...options.headers,
+      ...requestOptions, signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', ...requestOptions.headers,
         ...(requestToken ? { Authorization: `Bearer ${requestToken}` } : {}) },
     });
     const body = await response.json();

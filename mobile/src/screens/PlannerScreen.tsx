@@ -16,7 +16,6 @@ import { FadeInView, PulseView, ScalePress } from '../components/AnimatedUI';
 import { Area, WeatherCondition } from '../types';
 import { formatCurrency } from '../utils/format';
 import { MOCK_TRAVEL_EVENTS } from '../data/mockEvents';
-import { LOCAL_TIMING_TIPS } from '../data/mockWeather';
 
 interface PlannerScreenProps {
   onPlanGenerated: () => void;
@@ -69,7 +68,7 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
     }
   };
 
-  const handleGenerate = () => {
+  const handleGenerate = async () => {
     setErrorKind(null);
 
     // Khách vãng lai hết lượt dùng thử -> chặn ngay, không cần gọi AI
@@ -85,10 +84,8 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
       setLoadingTextIndex((prev) => (prev < loadingQuotes.length - 1 ? prev + 1 : prev));
     }, 600);
 
-    setTimeout(() => {
-      clearInterval(interval);
-      setIsLoading(false);
-      const result = createPlan({
+    try {
+      const result = await createPlan({
         area,
         days,
         people,
@@ -102,7 +99,10 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
       } else {
         setErrorKind(result);
       }
-    }, 2200);
+    } finally {
+      clearInterval(interval);
+      setIsLoading(false);
+    }
   };
 
   return (

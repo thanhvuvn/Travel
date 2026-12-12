@@ -3,6 +3,9 @@ import cors from 'cors';
 import authRouter from './routes/auth.routes';
 import placesRouter from './routes/places.routes';
 import usersRouter from './routes/users.routes';
+import aiRouter from './routes/ai.routes';
+import itinerariesRouter from './routes/itineraries.routes';
+import favoritesRouter from './routes/favorites.routes';
 import { errorHandler, HttpError } from './lib/http';
 import reviewsRouter from './routes/reviews.routes';
 import suggestionsRouter from './routes/suggestions.routes';
@@ -38,11 +41,9 @@ app.use('/api/admin/stats', statsRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/places', placesRouter);
 app.use('/api/users', usersRouter);
-//
-// TODO - Thành viên B gắn routes vào đây:
-// app.use('/api/ai', aiRouter);
-// app.use('/api/itineraries', itinerariesRouter);
-// app.use('/api/favorites', favoritesRouter);
+app.use('/api/ai', aiRouter);
+app.use('/api/itineraries', itinerariesRouter);
+app.use('/api/favorites', favoritesRouter);
 // ============================================================================
 
 app.use((_req, res) => {
