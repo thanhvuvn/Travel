@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { VisionSampleKey } from '../data/mockSpecialties';
-import { ItineraryDay, ItineraryItem, Place, Area, WeatherCondition } from '../types';
+import { fetchLiveWeather } from '../services/weatherService';
+import { ItineraryDay, ItineraryItem, Place, Area, WeatherCondition, WeatherInfo } from '../types';
 import { calculateHaversineDistance } from '../utils/distance';
 import { parseTimeRange } from '../utils/scheduleValidator';
 import { useAuth } from './AuthContext';
@@ -59,6 +60,9 @@ interface AppDataValue {
   // Thời tiết hiện tại (động)
   weatherCondition: WeatherCondition;
   setWeatherCondition: (c: WeatherCondition) => void;
+  liveWeather: Record<Area, WeatherInfo> | null;
+  isLiveWeather: boolean;
+  refreshWeather: () => Promise<void>;
 
   // Mẫu quét ảnh Vision AI đang chọn (kết nối Food Trail <-> Vision)
   activeVisionSample: VisionSampleKey;
@@ -93,6 +97,9 @@ const AppDataContext = createContext<AppDataValue>({
   toggleFavorite: noop,
   weatherCondition: 'sunny',
   setWeatherCondition: noop,
+  liveWeather: null,
+  isLiveWeather: false,
+  refreshWeather: async () => {},
   activeVisionSample: 'miquang',
   setActiveVisionSample: noop,
   plan: null,
@@ -215,7 +222,27 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const userId = user?.id;
 
   const [favorites, setFavorites] = useState<string[]>([]);
-  const [weatherCondition, setWeatherCondition] = useState<WeatherCondition>('sunny');
+  const [weatherCondition, setWeatherConditionState] = useState<WeatherCondition>('sunny');
+  const [liveWeather, setLiveWeather] = useState<Record<Area, WeatherInfo> | null>(null);
+  const [isLiveWeather, setIsLiveWeather] = useState(false);
+
+  const refreshWeather = useCallback(async () => {
+    const data = await fetchLiveWeather();
+    if (data) {
+      setLiveWeather(data);
+      setWeatherConditionState(data.danang.condition);
+      setIsLiveWeather(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshWeather();
+  }, [refreshWeather]);
+
+  const setWeatherCondition = (c: WeatherCondition) => {
+    setWeatherConditionState(c);
+    setIsLiveWeather(false);
+  };
   const [activeVisionSample, setActiveVisionSample] = useState<VisionSampleKey>('miquang');
   const [plan, setPlan] = useState<PlanState | null>(null);
   const [savedItineraryId, setSavedItineraryId] = useState<string | null>(null);
@@ -453,6 +480,9 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         toggleFavorite,
         weatherCondition,
         setWeatherCondition,
+        liveWeather,
+        isLiveWeather,
+        refreshWeather,
         activeVisionSample,
         setActiveVisionSample,
         plan,

@@ -46,6 +46,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     toggleFavorite,
     weatherCondition,
     setWeatherCondition,
+    liveWeather,
+    isLiveWeather,
+    refreshWeather,
     setActiveVisionSample,
     plan,
     addPlaceToDay,
@@ -59,10 +62,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [selectedDish, setSelectedDish] = useState<SpecialtyDish | null>(null);
   const refreshing = isLoading;
-  const handleRefresh = () => { void refreshPlaces(); };
+  const handleRefresh = () => {
+    void refreshPlaces();
+    void refreshWeather();
+  };
 
   const activeWeatherArea: Area = selectedArea === 'hoian' ? 'hoian' : 'danang';
-  const currentWeather = MOCK_WEATHER_DATA[activeWeatherArea][weatherCondition];
+  const currentWeather =
+    isLiveWeather && liveWeather
+      ? liveWeather[activeWeatherArea]
+      : MOCK_WEATHER_DATA[activeWeatherArea][weatherCondition];
 
   const handleSuggest = () => {
     if (!user) {
@@ -214,6 +223,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     : isVietnamese ? 'Hội An' : 'Hoi An'}{' '}
                   • {isVietnamese ? 'Độ ẩm' : 'Humidity'} {currentWeather.humidity}% •{' '}
                   {isVietnamese ? 'Mưa' : 'Rain'} {currentWeather.rain_chance}%
+                  {isLiveWeather ? ' • LIVE' : ''}
                 </Text>
               </View>
             </View>
