@@ -2,6 +2,7 @@
   "expo": {
     "name": "mobile",
     "slug": "mobile",
+    "scheme": "vivuai",
     "version": "1.0.0",
     "orientation": "portrait",
     "plugins": [
@@ -12,7 +13,8 @@
           "cameraPermission": "Cho phép Vivu AI dùng camera để nhận diện món ăn và địa điểm.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-web-browser"
     ],
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",

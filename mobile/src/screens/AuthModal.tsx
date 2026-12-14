@@ -11,19 +11,30 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as WebBrowser from 'expo-web-browser';
+import * as Google from 'expo-auth-session/providers/google';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { Alert } from '../utils/dialog';
+
+WebBrowser.maybeCompleteAuthSession();
+
+const GOOGLE_WEB_CLIENT_ID = (process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || '').trim();
+const GOOGLE_ANDROID_CLIENT_ID = (process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || GOOGLE_WEB_CLIENT_ID).trim();
+const GOOGLE_IOS_CLIENT_ID = (process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || GOOGLE_WEB_CLIENT_ID).trim();
 
 type AuthMode = 'login' | 'register' | 'forgot';
 
 export const AuthModal: React.FC = () => {
   const { theme } = useTheme();
+  const { isVietnamese } = useLanguage();
   const {
     isAuthModalVisible,
     authModalInitialTab,
     closeAuthModal,
     login,
+    loginWithGoogle,
     register,
     isLoading,
   } = useAuth();
@@ -37,12 +48,50 @@ export const AuthModal: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  const [googleRequest, googleResponse, promptGoogleAsync] = Google.useAuthRequest({
+    webClientId: GOOGLE_WEB_CLIENT_ID || 'unconfigured-web-client-id',
+    androidClientId: GOOGLE_ANDROID_CLIENT_ID || 'unconfigured-android-client-id',
+    iosClientId: GOOGLE_IOS_CLIENT_ID || 'unconfigured-ios-client-id',
+  });
+
   useEffect(() => {
     if (isAuthModalVisible) {
       setMode(authModalInitialTab);
       setErrorMsg('');
     }
   }, [isAuthModalVisible, authModalInitialTab]);
+
+  useEffect(() => {
+    if (!googleResponse) return;
+    if (googleResponse.type === 'success') {
+      const accessToken = googleResponse.authentication?.accessToken;
+      const idToken = googleResponse.params?.id_token;
+      if (!accessToken && !idToken) {
+        setErrorMsg('Không nhận được token xác thực từ Google.');
+        return;
+      }
+      setSubmitting(true);
+      void loginWithGoogle({ accessToken, idToken })
+        .then((res) => {
+          if (!res.ok && res.error) setErrorMsg(res.error);
+        })
+        .finally(() => setSubmitting(false));
+    } else if (googleResponse.type === 'error') {
+      setErrorMsg('Đăng nhập Google thất bại. Vui lòng thử lại.');
+    }
+  }, [googleResponse, loginWithGoogle]);
+
+  const handleGooglePress = async () => {
+    if (submitting || isLoading) return;
+    setErrorMsg('');
+    if (!GOOGLE_WEB_CLIENT_ID) {
+      setErrorMsg(
+        'Chưa cấu hình EXPO_PUBLIC_GOOGLE_CLIENT_ID trong mobile/.env để mở đăng nhập Google.'
+      );
+      return;
+    }
+    await promptGoogleAsync();
+  };
 
   const handleSubmit = async () => {
     if (submitting || isLoading) return;
@@ -57,7 +106,7 @@ export const AuthModal: React.FC = () => {
       }
     } else if (mode === 'register') {
       if (password !== confirmPassword) {
-        setErrorMsg('Mật khẩu xác nhận không khớp.');
+        setErrorMsg(isVietnamese ? 'Mật khẩu xác nhận không khớp.' : 'Passwords do not match.');
         return;
       }
       const res = await register(name, email, password);
@@ -66,12 +115,18 @@ export const AuthModal: React.FC = () => {
       }
     } else if (mode === 'forgot') {
       if (!email.trim() || !email.includes('@')) {
-        setErrorMsg('Vui lòng nhập email hợp lệ để khôi phục mật khẩu.');
+        setErrorMsg(
+          isVietnamese
+            ? 'Vui lòng nhập email hợp lệ để khôi phục mật khẩu.'
+            : 'Please enter a valid email address.'
+        );
         return;
       }
       Alert.alert(
-        'Chưa hỗ trợ',
-        'Chức năng khôi phục mật khẩu chưa được triển khai. Liên hệ quản trị viên.'
+        isVietnamese ? 'Chưa hỗ trợ' : 'Not available',
+        isVietnamese
+          ? 'Chức năng khôi phục mật khẩu chưa được triển khai. Liên hệ quản trị viên.'
+          : 'Password reset is not enabled yet. Please contact an administrator.'
       );
       setMode('login');
     }
@@ -117,20 +172,17 @@ export const AuthModal: React.FC = () => {
               </Text>
               <Text style={[styles.brandSub, { color: theme.textMuted }]}>
                 {mode === 'login'
-                  ? 'Đăng nhập để lưu lịch trình & đồng bộ dữ liệu'
+                  ? isVietnamese
+                    ? 'Đăng nhập để lưu lịch trình & đồng bộ dữ liệu'
+                    : 'Sign in to save trips & sync your data'
                   : mode === 'register'
-                  ? 'Tạo tài khoản mới để trải nghiệm đầy đủ chức năng'
-                  : 'Nhập email của bạn để đặt lại mật khẩu'}
+                  ? isVietnamese
+                    ? 'Tạo tài khoản mới để trải nghiệm đầy đủ chức năng'
+                    : 'Create an account to unlock all features'
+                  : isVietnamese
+                  ? 'Nhập email của bạn để đặt lại mật khẩu'
+                  : 'Enter your email to reset your password'}
               </Text>
-            </View>
-
-            {/* Divider */}
-            <View style={styles.dividerRow}>
-              <View style={[styles.dividerLine, { backgroundColor: theme.border }]} />
-              <Text style={[styles.dividerText, { color: theme.textSub }]}>
-                HOẶC ĐĂNG NHẬP THƯỜNG
-              </Text>
-              <View style={[styles.dividerLine, { backgroundColor: theme.border }]} />
             </View>
 
             {/* Mode Tabs (Login / Register) */}
@@ -152,7 +204,7 @@ export const AuthModal: React.FC = () => {
                       { color: mode === 'login' ? '#fff' : theme.textMuted },
                     ]}
                   >
-                    Đăng nhập
+                    {isVietnamese ? 'Đăng nhập' : 'Sign In'}
                   </Text>
                 </TouchableOpacity>
 
@@ -172,7 +224,7 @@ export const AuthModal: React.FC = () => {
                       { color: mode === 'register' ? '#fff' : theme.textMuted },
                     ]}
                   >
-                    Đăng ký
+                    {isVietnamese ? 'Đăng ký' : 'Sign Up'}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -191,7 +243,7 @@ export const AuthModal: React.FC = () => {
               {mode === 'register' && (
                 <View style={styles.inputGroup}>
                   <Text style={[styles.inputLabel, { color: theme.textMuted }]}>
-                    Họ và tên
+                    {isVietnamese ? 'Họ và tên' : 'Full name'}
                   </Text>
                   <View
                     style={[
@@ -202,7 +254,7 @@ export const AuthModal: React.FC = () => {
                     <Ionicons name="person-outline" size={17} color={theme.textSub} />
                     <TextInput
                       style={[styles.input, { color: theme.inputText }]}
-                      placeholder="VD: Nguyễn Văn A"
+                      placeholder={isVietnamese ? 'VD: Nguyễn Văn A' : 'e.g. Alex Nguyen'}
                       placeholderTextColor={theme.textSub}
                       value={name}
                       onChangeText={setName}
@@ -237,7 +289,7 @@ export const AuthModal: React.FC = () => {
               {mode !== 'forgot' && (
                 <View style={styles.inputGroup}>
                   <Text style={[styles.inputLabel, { color: theme.textMuted }]}>
-                    Mật khẩu
+                    {isVietnamese ? 'Mật khẩu' : 'Password'}
                   </Text>
                   <View
                     style={[
@@ -248,7 +300,7 @@ export const AuthModal: React.FC = () => {
                     <Ionicons name="lock-closed-outline" size={17} color={theme.textSub} />
                     <TextInput
                       style={[styles.input, { color: theme.inputText }]}
-                      placeholder="Tối thiểu 6 ký tự"
+                      placeholder={isVietnamese ? 'Tối thiểu 6 ký tự' : 'At least 6 characters'}
                       placeholderTextColor={theme.textSub}
                       secureTextEntry={!showPassword}
                       value={password}
@@ -268,7 +320,7 @@ export const AuthModal: React.FC = () => {
               {mode === 'register' && (
                 <View style={styles.inputGroup}>
                   <Text style={[styles.inputLabel, { color: theme.textMuted }]}>
-                    Xác nhận mật khẩu
+                    {isVietnamese ? 'Xác nhận mật khẩu' : 'Confirm password'}
                   </Text>
                   <View
                     style={[
@@ -279,7 +331,7 @@ export const AuthModal: React.FC = () => {
                     <Ionicons name="shield-checkmark-outline" size={17} color={theme.textSub} />
                     <TextInput
                       style={[styles.input, { color: theme.inputText }]}
-                      placeholder="Nhập lại mật khẩu"
+                      placeholder={isVietnamese ? 'Nhập lại mật khẩu' : 'Re-enter password'}
                       placeholderTextColor={theme.textSub}
                       secureTextEntry={!showPassword}
                       value={confirmPassword}
@@ -298,7 +350,7 @@ export const AuthModal: React.FC = () => {
                   }}
                 >
                   <Text style={[styles.forgotText, { color: theme.primaryLight }]}>
-                    Quên mật khẩu?
+                    {isVietnamese ? 'Quên mật khẩu?' : 'Forgot password?'}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -312,10 +364,10 @@ export const AuthModal: React.FC = () => {
               >
                 <Text style={styles.submitBtnText}>
                   {mode === 'login'
-                    ? 'Đăng Nhập'
+                    ? isVietnamese ? 'Đăng Nhập' : 'Sign In'
                     : mode === 'register'
-                    ? 'Tạo Tài Khoản'
-                    : 'Gửi Yêu Cầu Khôi Phục'}
+                    ? isVietnamese ? 'Tạo Tài Khoản' : 'Create Account'
+                    : isVietnamese ? 'Gửi Yêu Cầu Khôi Phục' : 'Send Reset Link'}
                 </Text>
               </TouchableOpacity>
 
@@ -325,16 +377,54 @@ export const AuthModal: React.FC = () => {
                   onPress={() => setMode('login')}
                 >
                   <Text style={[styles.backToLoginText, { color: theme.textMuted }]}>
-                    ← Quay lại Đăng nhập
+                    {isVietnamese ? '← Quay lại Đăng nhập' : '← Back to Sign In'}
                   </Text>
                 </TouchableOpacity>
               )}
             </View>
 
+            {/* Divider & Google Sign-In */}
+            {mode !== 'forgot' && (
+              <>
+                <View style={styles.dividerRow}>
+                  <View style={[styles.dividerLine, { backgroundColor: theme.border }]} />
+                  <Text style={[styles.dividerText, { color: theme.textSub }]}>
+                    {isVietnamese ? 'HOẶC' : 'OR'}
+                  </Text>
+                  <View style={[styles.dividerLine, { backgroundColor: theme.border }]} />
+                </View>
+
+                <TouchableOpacity
+                  style={[
+                    styles.googleBtn,
+                    {
+                      backgroundColor: theme.inputBg,
+                      borderColor: theme.border,
+                      opacity: submitting || isLoading ? 0.65 : 1,
+                    },
+                  ]}
+                  disabled={submitting || isLoading || (Boolean(GOOGLE_WEB_CLIENT_ID) && !googleRequest)}
+                  onPress={handleGooglePress}
+                  activeOpacity={0.85}
+                >
+                  <View style={styles.googleBadge}>
+                    <Ionicons name="logo-google" size={15} color="#EA4335" />
+                  </View>
+                  <Text style={[styles.googleBtnText, { color: theme.text }]}>
+                    {mode === 'login'
+                      ? isVietnamese ? 'Đăng nhập với Google' : 'Sign in with Google'
+                      : isVietnamese ? 'Đăng ký nhanh với Google' : 'Sign up with Google'}
+                  </Text>
+                </TouchableOpacity>
+              </>
+            )}
+
             {/* Continue as Guest */}
             <TouchableOpacity style={styles.guestBtn} onPress={closeAuthModal}>
               <Text style={[styles.guestBtnText, { color: theme.textMuted }]}>
-                Đóng cửa sổ và tiếp tục trải nghiệm →
+                {isVietnamese
+                  ? 'Đóng cửa sổ và tiếp tục trải nghiệm →'
+                  : 'Close and continue as Guest →'}
               </Text>
             </TouchableOpacity>
           </ScrollView>
@@ -440,8 +530,38 @@ const styles = StyleSheet.create({
   dividerRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    marginTop: 14,
     marginBottom: 12,
-    gap: 8,
+    gap: 10,
+  },
+  googleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderRadius: 14,
+    height: 46,
+    paddingHorizontal: 16,
+    gap: 10,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06,
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  googleBadge: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  googleBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
   },
   dividerLine: {
     flex: 1,

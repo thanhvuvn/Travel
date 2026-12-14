@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../lib/prisma';
@@ -32,5 +33,70 @@ router.post('/login', asyncRoute(async (req, res) => {
   const { password_hash: _password, ...profile } = user;
   res.json({ success: true, data: { user: profile, token: signToken(user.id) } });
 }));
+
+interface GoogleProfile {
+  email: string;
+  name: string;
+}
+
+async function verifyGoogleCredentials(idToken?: string, accessToken?: string): Promise<GoogleProfile> {
+  const allowedClientIds = (process.env.GOOGLE_CLIENT_ID || '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+
+  if (idToken) {
+    const resp = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
+    if (!resp.ok) throw new HttpError(401, 'Google ID token không hợp lệ hoặc đã hết hạn.');
+    const info = (await resp.json()) as { email?: string; email_verified?: string | boolean; name?: string; aud?: string };
+    const verified = info.email_verified === true || info.email_verified === 'true';
+    if (!verified || !info.email) throw new HttpError(401, 'Tài khoản Google chưa xác minh email.');
+    if (allowedClientIds.length > 0 && (!info.aud || !allowedClientIds.includes(info.aud))) {
+      throw new HttpError(401, 'Google token không khớp Client ID của hệ thống.');
+    }
+    return {
+      email: info.email.trim().toLowerCase(),
+      name: (info.name || info.email.split('@')[0]).trim().slice(0, 100),
+    };
+  }
+
+  if (accessToken) {
+    const resp = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!resp.ok) throw new HttpError(401, 'Google access token không hợp lệ hoặc đã hết hạn.');
+    const info = (await resp.json()) as { email?: string; email_verified?: boolean; name?: string };
+    if (!info.email_verified || !info.email) throw new HttpError(401, 'Tài khoản Google chưa xác minh email.');
+    return {
+      email: info.email.trim().toLowerCase(),
+      name: (info.name || info.email.split('@')[0]).trim().slice(0, 100),
+    };
+  }
+
+  throw new HttpError(400, 'Thiếu Google token xác thực.');
+}
+
+router.post('/google', asyncRoute(async (req, res) => {
+  const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+  const accessToken = typeof req.body?.accessToken === 'string' ? req.body.accessToken.trim() : '';
+  const profile = await verifyGoogleCredentials(idToken || undefined, accessToken || undefined);
+
+  let user = await prisma.user.findUnique({ where: { email: profile.email }, select: publicUserSelect });
+  if (!user) {
+    user = await prisma.user.create({
+      data: {
+        name: profile.name.length >= 2 ? profile.name : 'Du khách Google',
+        email: profile.email,
+        password_hash: `!google!${crypto.randomBytes(32).toString('hex')}`,
+      },
+      select: publicUserSelect,
+    });
+  } else if (user.is_locked) {
+    throw new HttpError(403, 'Tài khoản đã bị khóa.');
+  }
+
+  res.json({ success: true, data: { user, token: signToken(user.id) } });
+}));
+
 router.get('/me', requireAuth, (_req, res) => { res.json({ success: true, data: res.locals.user }); });
 export default router;

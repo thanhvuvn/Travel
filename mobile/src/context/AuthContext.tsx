@@ -12,6 +12,7 @@ interface AuthContextValue {
   openAuthModal: (tab?: 'login' | 'register') => void;
   closeAuthModal: () => void;
   login: (email: string, password: string) => Promise<AuthResult>;
+  loginWithGoogle: (tokens: { idToken?: string; accessToken?: string }) => Promise<AuthResult>;
   register: (name: string, email: string, password: string) => Promise<AuthResult>;
   logout: () => void;
 }
@@ -58,6 +59,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     openAuthModal: (tab = 'login') => { setAuthModalInitialTab(tab); setIsAuthModalVisible(true); },
     closeAuthModal: () => setIsAuthModalVisible(false),
     login: (email, password) => authenticate('/auth/login', { email, password }),
+    loginWithGoogle: (tokens) => authenticate('/auth/google', tokens),
     register: (name, email, password) => authenticate('/auth/register', { name, email, password }), logout,
   }}>{children}</AuthContext.Provider>;
 };
