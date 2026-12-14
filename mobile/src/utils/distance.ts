@@ -62,20 +62,29 @@ export function useUserLocation() {
 
     if (!geo) return;
 
+    const onSuccess = (pos: { coords: { latitude: number; longitude: number } }) => {
+      const next = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      cachedLiveCoords = next;
+      setCoords(next);
+      setIsLiveGps(true);
+      setGpsDenied(false);
+    };
+
     geo.getCurrentPosition(
-      (pos) => {
-        const next = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        cachedLiveCoords = next;
-        setCoords(next);
-        setIsLiveGps(true);
-        setGpsDenied(false);
-      },
+      onSuccess,
       (err) => {
         if (err?.code === 1) {
           setGpsDenied(true);
+          return;
         }
+        // Trên PC/Laptop không có chip GPS, highAccuracy có thể timeout -> thử lại bằng định vị Wi-Fi/mạng
+        geo.getCurrentPosition(
+          onSuccess,
+          () => {},
+          { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
+        );
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+      { enableHighAccuracy: true, timeout: 5000, maximumAge: 60000 }
     );
   }, []);
 
