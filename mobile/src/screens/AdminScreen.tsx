@@ -61,13 +61,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
 
   const [moderationTab, setModerationTab] = useState<'reviews' | 'suggestions' | 'reports'>('reviews');
   const DEFAULT_WEEK = [
-    { d: 'T2', v: 12 },
-    { d: 'T3', v: 18 },
-    { d: 'T4', v: 9 },
-    { d: 'T5', v: 22 },
-    { d: 'T6', v: 17 },
-    { d: 'T7', v: 28 },
-    { d: 'CN', v: 24 },
+    { d: 'T2', v: 0 },
+    { d: 'T3', v: 0 },
+    { d: 'T4', v: 0 },
+    { d: 'T5', v: 0 },
+    { d: 'T6', v: 0 },
+    { d: 'T7', v: 0 },
+    { d: 'CN', v: 0 },
   ];
   const [WEEK, setWeek] = useState(DEFAULT_WEEK);
   const weekMax = Math.max(1, ...WEEK.map((w) => w.v));
@@ -79,16 +79,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   const showError = (e: unknown) => Alert.alert('Lỗi', e instanceof Error ? e.message : 'Thao tác thất bại.');
   const [activeTab, setActiveTab] = useState<AdminTab>('places');
 
-  // Đồng bộ biểu đồ 7 ngày thật từ GET /api/admin/stats (fallback về DEFAULT_WEEK nếu chưa có log AI)
+  // Đồng bộ biểu đồ 7 ngày thật từ GET /api/admin/stats
   useEffect(() => {
     if (activeTab !== 'overview') return;
     let mounted = true;
     communityApi.getAdminStats().then((res) => {
       if (!mounted || !res?.success || !res.data) return;
-      const hasData = res.data.weeklyCalls.some((item) => item.v > 0);
-      if (hasData) {
-        setWeek(res.data.weeklyCalls.map((item) => ({ d: item.d, v: item.v })));
-      }
+      setWeek(res.data.weeklyCalls.map((item) => ({ d: item.d, v: item.v })));
     });
     return () => {
       mounted = false;

@@ -15,8 +15,19 @@ const TIME_SLOTS = [
   '19:00 - 20:30',
 ];
 
-const GEMINI_FUNCTION_URL = (process.env.SUPABASE_GEMINI_FUNCTION_URL || '').trim();
-const GEMINI_PROXY_TOKEN = (process.env.GEMINI_PROXY_TOKEN || '').trim();
+function getGeminiConfig() {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const model = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+  const proxyUrl = (process.env.SUPABASE_GEMINI_FUNCTION_URL || '').trim();
+  const proxyToken = (process.env.GEMINI_PROXY_TOKEN || '').trim();
+  return {
+    apiKey,
+    model,
+    proxyUrl,
+    proxyToken,
+    enabled: Boolean(apiKey || (proxyUrl && proxyToken)),
+  };
+}
 
 function optionalUserId(req: Request): string | null {
   const match = /^Bearer (\S+)$/i.exec(req.headers.authorization || '');
@@ -190,17 +201,44 @@ function buildFallbackDays(input: PlanInput, activePlaces: Place[]) {
 }
 
 async function callGemini(parts: unknown[]): Promise<{ text: string; tokensEst: number }> {
-  if (!GEMINI_FUNCTION_URL || !GEMINI_PROXY_TOKEN) throw new Error('MISSING_GEMINI_PROXY_CONFIG');
+  const cfg = getGeminiConfig();
+  if (!cfg.enabled) throw new Error('MISSING_GEMINI_CONFIG');
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 28000);
   try {
-    const response = await fetch(GEMINI_FUNCTION_URL, {
+    if (cfg.apiKey) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+      const response = await fetch(url, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts }],
+          generationConfig: { temperature: 0.4, responseMimeType: 'application/json' },
+        }),
+      });
+      if (!response.ok) {
+        throw new Error(`GEMINI_DIRECT_HTTP_${response.status}`);
+      }
+      const result = (await response.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        usageMetadata?: { totalTokenCount?: number };
+      };
+      const text = result?.candidates?.[0]?.content?.parts?.find((p) => typeof p.text === 'string')?.text;
+      if (!text || !text.trim()) throw new Error('GEMINI_EMPTY_RESPONSE');
+      return {
+        text,
+        tokensEst: result?.usageMetadata?.totalTokenCount ?? 400,
+      };
+    }
+
+    const response = await fetch(cfg.proxyUrl, {
       method: 'POST',
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
-        'x-gemini-proxy-token': GEMINI_PROXY_TOKEN,
+        'x-gemini-proxy-token': cfg.proxyToken,
       },
       body: JSON.stringify({ parts }),
     });
@@ -256,7 +294,7 @@ router.post(
     let days = [] as ReturnType<typeof buildFallbackDays>;
     let tokensEst = 0;
 
-    if (GEMINI_FUNCTION_URL && GEMINI_PROXY_TOKEN) {
+    if (getGeminiConfig().enabled) {
       try {
         const placeCatalog = activePlaces.map((p) => ({
           id: p.id,
@@ -337,49 +375,128 @@ router.post(
   })
 );
 
+interface VisionSampleText {
+  title: string;
+  description: string;
+  story: string;
+  howToEat: string;
+}
+
 const VISION_FALLBACKS: Record<
   string,
-  { title: string; confidence: number; description: string; story: string; howToEat: string; keywords: string[] }
+  { confidence: number; keywords: string[]; vi: VisionSampleText; en: VisionSampleText }
 > = {
   miquang: {
-    title: 'Mì Quảng Ếch / Tôm Thịt',
-    confidence: 95,
-    description: 'Đặc sản trứ danh xứ Quảng với sợi mì vàng nghệ, nước nhưn đậm đà và bánh tráng nướng giòn.',
-    story: 'Mì Quảng xuất hiện từ thế kỷ 16 gắn với hành trình mở cõi phương Nam của người Việt.',
-    howToEat: 'Trộn đều cùng rau sống Trà Quế, bẻ nhỏ bánh tráng nướng và thêm ớt xanh dầm.',
+    confidence: 97,
     keywords: ['mì quảng', 'mi quang', 'bà mua'],
+    vi: {
+      title: 'Mì Quảng Ếch / Tôm Thịt',
+      description: 'Đặc sản trứ danh xứ Quảng với sợi mì vàng nghệ, nước nhưn đậm đà và bánh tráng nướng giòn.',
+      story: 'Mì Quảng xuất hiện từ thế kỷ 16 gắn với hành trình mở cõi phương Nam của người Việt.',
+      howToEat: 'Trộn đều cùng rau sống Trà Quế, bẻ nhỏ bánh tráng nướng và thêm ớt xanh dầm.',
+    },
+    en: {
+      title: 'Quang-Style Turmeric Noodles (Mi Quang)',
+      description: 'Iconic Quang specialty featuring turmeric rice noodles, rich savory broth, and crispy sesame rice crackers.',
+      story: 'Originating in the 16th century along Central Vietnam trade routes, Mi Quang symbolizes local hospitality.',
+      howToEat: 'Toss well with fresh Tra Que herbs, crumble crispy sesame crackers on top, and bite a green chili.',
+    },
   },
   caolau: {
-    title: 'Cao Lầu Hội An',
-    confidence: 94,
-    description: 'Sợi mì dai đặc trưng trộn từ nước giếng Bá Lễ, ăn kèm thịt xá xíu, tóp mỡ giòn và rau sống.',
-    story: 'Món ăn giao thoa văn hóa Việt - Hoa - Nhật tại thương cảng Hội An cổ xưa.',
-    howToEat: 'Vắt thêm chanh, trộn đều nước sốt xá xíu đậm đà trước khi thưởng thức.',
+    confidence: 96,
     keywords: ['cao lầu', 'cao lau', 'thanh'],
+    vi: {
+      title: 'Cao Lầu Hội An',
+      description: 'Sợi mì dai đặc trưng trộn từ nước giếng Bá Lễ, ăn kèm thịt xá xíu, tóp mỡ giòn và rau sống.',
+      story: 'Món ăn giao thoa văn hóa Việt - Hoa - Nhật tại thương cảng Hội An cổ xưa.',
+      howToEat: 'Vắt thêm chanh, trộn đều nước sốt xá xíu đậm đà trước khi thưởng thức.',
+    },
+    en: {
+      title: 'Hoi An Cao Lau Noodles',
+      description: 'Chewy ash-cured noodles crafted with Ba Le well water, topped with char siu pork, crispy crackers, and herbs.',
+      story: 'A culinary fusion of Vietnamese, Chinese, and Japanese heritage from the ancient Hoi An trading port.',
+      howToEat: 'Squeeze fresh lime and toss thoroughly with the rich char siu glaze before eating.',
+    },
+  },
+  banhtrangthitheo: {
+    confidence: 95,
+    keywords: ['bánh tráng', 'thịt heo', 'trần'],
+    vi: {
+      title: 'Bánh Tráng Cuốn Thịt Heo Hai Đầu Da',
+      description: 'Thịt heo luộc hai đầu da thái lát mỏng cuốn bánh tráng phơi sương, rau sống và mắm nêm đậm vị.',
+      story: 'Món ăn dân dã nổi tiếng khắp Đà Nẵng nhờ nghệ thuật luộc thịt giữ hai đầu lớp mỡ trong veo.',
+      howToEat: 'Trải bánh tráng ướt chồng lên bánh tráng khô, xếp rau củ và chấm ngập bát mắm nêm dứa ớt.',
+    },
+    en: {
+      title: 'Two-Skin Pork Rice Paper Rolls',
+      description: 'Delicate double-skin boiled pork Belly wrapped in dew-softened rice paper, mountain greens, and pineapple anchovy dip.',
+      story: 'A beloved Da Nang specialty celebrated for its skilful pork slicing and bold fermented anchovy sauce.',
+      howToEat: 'Layer wet rice paper over dry paper, add herbs & sliced pork, roll tightly, and dip in spicy mam nem.',
+    },
   },
   banhmi: {
-    title: 'Bánh Mì Phượng Hội An',
-    confidence: 96,
-    description: 'Ổ bánh mì vỏ giòn rụm, nhân pate, thịt nướng, chả và nước sốt gia truyền béo ngậy.',
-    story: 'Từng được đầu bếp Anthony Bourdain ca ngợi là "bánh mì ngon nhất thế giới".',
-    howToEat: 'Nên ăn nóng ngay sau khi mua để giữ trọn độ giòn của vỏ bánh.',
+    confidence: 98,
     keywords: ['bánh mì', 'banh mi', 'phượng'],
+    vi: {
+      title: 'Bánh Mì Phượng Hội An',
+      description: 'Ổ bánh mì vỏ giòn rụm, nhân pate, thịt nướng, chả và nước sốt gia truyền béo ngậy.',
+      story: 'Từng được đầu bếp Anthony Bourdain ca ngợi là "bánh mì ngon nhất thế giới".',
+      howToEat: 'Nên ăn nóng ngay sau khi mua để giữ trọn độ giòn của vỏ bánh.',
+    },
+    en: {
+      title: 'Banh Mi Phuong Hoi An',
+      description: 'Crispy baguette layered with homemade pate, grilled pork, cold cuts, herbs, and signature heirloom sauce.',
+      story: 'Praised globally by Chef Anthony Bourdain as "a symphony in a sandwich".',
+      howToEat: 'Enjoy warm right after toasting so the crust stays crisp while soaking up the rich sauce.',
+    },
+  },
+  banhmiphuong: {
+    confidence: 98,
+    keywords: ['bánh mì', 'banh mi', 'phượng'],
+    vi: {
+      title: 'Bánh Mì Phượng Hội An',
+      description: 'Ổ bánh mì vỏ giòn rụm, nhân pate, thịt nướng, chả và nước sốt gia truyền béo ngậy.',
+      story: 'Từng được đầu bếp Anthony Bourdain ca ngợi là "bánh mì ngon nhất thế giới".',
+      howToEat: 'Nên ăn nóng ngay sau khi mua để giữ trọn độ giòn của vỏ bánh.',
+    },
+    en: {
+      title: 'Banh Mi Phuong Hoi An',
+      description: 'Crispy baguette layered with homemade pate, grilled pork, cold cuts, herbs, and signature heirloom sauce.',
+      story: 'Praised globally by Chef Anthony Bourdain as "a symphony in a sandwich".',
+      howToEat: 'Enjoy warm right after toasting so the crust stays crisp while soaking up the rich sauce.',
+    },
   },
   caurong: {
-    title: 'Cầu Rồng Đà Nẵng',
-    confidence: 97,
-    description: 'Biểu tượng kiến trúc hiện đại bắc qua sông Hàn, phun lửa và nước vào cuối tuần.',
-    story: 'Thiết kế mô phỏng hình tượng rồng thời Lý vươn mình ra biển lớn.',
-    howToEat: 'Đứng tại bờ Đông đường Trần Hưng Đạo hoặc phố đi bộ Bạch Đằng lúc 21h thứ 6-CN.',
+    confidence: 98,
     keywords: ['cầu rồng', 'cau rong', 'sông hàn'],
+    vi: {
+      title: 'Cầu Rồng Đà Nẵng',
+      description: 'Biểu tượng kiến trúc hiện đại bắc qua sông Hàn, phun lửa và nước vào cuối tuần.',
+      story: 'Thiết kế mô phỏng hình tượng rồng thời Lý vươn mình ra biển lớn.',
+      howToEat: 'Đứng tại bờ Đông đường Trần Hưng Đạo hoặc phố đi bộ Bạch Đằng lúc 21h thứ 7 & CN.',
+    },
+    en: {
+      title: 'Dragon Bridge Da Nang',
+      description: 'Modern architectural icon spanning the Han River, breathing fire and water on weekend nights.',
+      story: 'Inspired by the Ly Dynasty dragon reaching out toward the East Sea.',
+      howToEat: 'Best viewed from Tran Hung Dao promenade or Bach Dang riverside walk at 21:00 on Sat & Sun.',
+    },
   },
   chuacau: {
-    title: 'Chùa Cầu (Lai Viễn Kiều)',
     confidence: 96,
-    description: 'Di tích biểu tượng hơn 400 năm tuổi nằm giữa lòng Phố cổ Hội An.',
-    story: 'Do các thương nhân Nhật Bản xây dựng từ thế kỷ 17 để trấn yểm thủy quái.',
-    howToEat: 'Thời điểm chụp ảnh đẹp nhất là sáng sớm (6h30-8h) hoặc tối khi phố cổ lên đèn.',
     keywords: ['chùa cầu', 'chua cau', 'hội an'],
+    vi: {
+      title: 'Chùa Cầu (Lai Viễn Kiều)',
+      description: 'Di tích biểu tượng hơn 400 năm tuổi nằm giữa lòng Phố cổ Hội An.',
+      story: 'Do các thương nhân Nhật Bản xây dựng từ thế kỷ 17 để trấn yểm thủy quái.',
+      howToEat: 'Thời điểm chụp ảnh đẹp nhất là sáng sớm (6h30-8h) hoặc tối khi phố cổ lên đèn.',
+    },
+    en: {
+      title: 'Japanese Covered Bridge (Chua Cau)',
+      description: 'Over 400-year-old heritage bridge landmark in the heart of Hoi An Ancient Town.',
+      story: 'Constructed by Japanese merchants in the early 17th century to connect trading quarters.',
+      howToEat: 'Best photographed early morning (06:30-08:00) or after dusk when lanterns illuminate the river.',
+    },
   },
 };
 
@@ -414,12 +531,13 @@ router.post(
 
     const rawImage = typeof body.imageBase64 === 'string' ? body.imageBase64.trim() : '';
     const sampleKey = typeof body.sampleKey === 'string' ? body.sampleKey.trim() : 'miquang';
+    const lang: 'vi' | 'en' = body.lang === 'en' ? 'en' : 'vi';
     if (!rawImage && !body.sampleKey) {
       throw new HttpError(400, 'Vui lòng cung cấp ảnh (imageBase64) hoặc mẫu quét.');
     }
 
     let mimeType = typeof body.mimeType === 'string' && body.mimeType.startsWith('image/')
-      ? body.mimeType
+      ? body.mimeType.toLowerCase() === 'image/jpg' ? 'image/jpeg' : body.mimeType
       : 'image/jpeg';
     let cleanBase64 = rawImage;
     const dataUriMatch = /^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/.exec(rawImage);
@@ -436,16 +554,23 @@ router.post(
     let tokensEst = 0;
 
     const sample = !cleanBase64 ? VISION_FALLBACKS[sampleKey] : undefined;
+    const sampleText = sample ? sample[lang] : undefined;
     let result = {
-      title: sample?.title ?? 'Unable to recognize this image',
+      title:
+        sampleText?.title ??
+        (lang === 'vi' ? 'Chưa nhận diện được ảnh này' : 'Unable to recognize this image'),
       confidence: sample?.confidence ?? 0,
-      description: sample?.description ?? 'Try again with a clearer, well-lit image.',
-      story: sample?.story ?? '',
-      howToEat: sample?.howToEat ?? '',
+      description:
+        sampleText?.description ??
+        (lang === 'vi'
+          ? 'Hãy thử lại với ảnh chụp món ăn hoặc danh thắng Đà Nẵng – Hội An rõ nét, đủ sáng hơn.'
+          : 'Try again with a clearer, well-lit photo of a Da Nang – Hoi An dish or landmark.'),
+      story: sampleText?.story ?? '',
+      howToEat: sampleText?.howToEat ?? '',
       matchedPlace: sample ? findMatchedPlace(activePlaces, undefined, sample.keywords) : null,
     };
 
-    if (cleanBase64 && GEMINI_FUNCTION_URL && GEMINI_PROXY_TOKEN) {
+    if (cleanBase64 && getGeminiConfig().enabled) {
       try {
         const placeHints = activePlaces.map((p) => ({
           id: p.id,
@@ -455,10 +580,12 @@ router.post(
           tags: p.tags,
         }));
         const prompt = [
-          'Bạn là chuyên gia ẩm thực và du lịch Đà Nẵng - Hội An (Vivu AI).',
-          'Hãy nhận diện món ăn hoặc địa danh trong ảnh, viết mô tả ngắn gọn, câu chuyện văn hóa, mẹo thưởng thức/tham quan và chọn 1 địa điểm phù hợp nhất trong danh sách sau:',
+          lang === 'vi'
+            ? 'Bạn là chuyên gia ẩm thực và du lịch Đà Nẵng - Hội An (Vivu AI). Hãy viết toàn bộ nội dung trả về bằng TIẾNG VIỆT.'
+            : 'You are a Da Nang - Hoi An culinary and travel expert (Vivu AI). Write all returned text fields in ENGLISH.',
+          'Identify the dish or landmark in the photo, write a concise description, cultural story, local dining/visiting tip, and pick the best matching place from this list:',
           JSON.stringify(placeHints),
-          'Trả về JSON đúng định dạng:',
+          'Return strict JSON:',
           '{"title":"...","confidence":95,"description":"...","story":"...","howToEat":"...","matchedPlaceId":"...","keywords":["..."]}',
         ].join('\n');
 

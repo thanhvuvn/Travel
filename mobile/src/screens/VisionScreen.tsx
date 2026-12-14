@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -18,6 +18,7 @@ import { MOCK_SPECIALTIES, VisionSampleKey } from '../data/mockSpecialties';
 import { Alert } from '../utils/dialog';
 import * as ImagePicker from 'expo-image-picker';
 import { analyzeVision, VisionAnalysisResponse } from '../services/aiApi';
+import { calculateHaversineDistance, formatDistance, useUserLocation } from '../utils/distance';
 import { formatCurrency } from '../utils/format';
 
 interface VisionScreenProps {
@@ -29,6 +30,7 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
   const { theme } = useTheme();
   const { isVietnamese, t } = useLanguage();
   const { places } = usePlaces();
+  const { coords: userCoords } = useUserLocation();
   const {
     plan,
     addPlaceToDay,
@@ -40,6 +42,12 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
   const [isScanning, setIsScanning] = useState(false);
   const [customImageUri, setCustomImageUri] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<VisionAnalysisResponse | null>(null);
+
+  useEffect(() => {
+    if (!customImageUri) {
+      setAnalysis(null);
+    }
+  }, [isVietnamese, customImageUri]);
 
   const sampleImages: Record<
     VisionSampleKey,
@@ -65,7 +73,7 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
       url: 'https://images.unsplash.com/photo-1544025162-d76694265947?w=600&auto=format&fit=crop&q=80',
       title: isVietnamese ? MOCK_SPECIALTIES[0].name : MOCK_SPECIALTIES[0].nameEn,
       emoji: '🍜',
-      shortLabel: 'Mì Quảng',
+      shortLabel: isVietnamese ? 'Mì Quảng' : 'Mi Quang',
       category: isVietnamese ? 'Đặc sản ẩm thực Đà Nẵng' : 'Da Nang Culinary Specialty',
       confidence: 97,
       desc: isVietnamese ? MOCK_SPECIALTIES[0].story : MOCK_SPECIALTIES[0].storyEn,
@@ -82,7 +90,7 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
       url: 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=600&auto=format&fit=crop&q=80',
       title: isVietnamese ? MOCK_SPECIALTIES[1].name : MOCK_SPECIALTIES[1].nameEn,
       emoji: '🥢',
-      shortLabel: 'Cao Lầu',
+      shortLabel: isVietnamese ? 'Cao Lầu' : 'Cao Lau',
       category: isVietnamese ? 'Đặc sản ẩm thực Hội An' : 'Hoi An Culinary Specialty',
       confidence: 96,
       desc: isVietnamese ? MOCK_SPECIALTIES[1].story : MOCK_SPECIALTIES[1].storyEn,
@@ -116,7 +124,7 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
       url: 'https://images.unsplash.com/photo-1509722747041-616f39b57569?w=600&auto=format&fit=crop&q=80',
       title: isVietnamese ? MOCK_SPECIALTIES[3].name : MOCK_SPECIALTIES[3].nameEn,
       emoji: '🥖',
-      shortLabel: 'Bánh Mì Phượng',
+      shortLabel: isVietnamese ? 'Bánh Mì Phượng' : 'Banh Mi Phuong',
       category: isVietnamese ? 'Ẩm thực đường phố Hội An' : 'Hoi An Street Food',
       confidence: 98,
       desc: isVietnamese ? MOCK_SPECIALTIES[3].story : MOCK_SPECIALTIES[3].storyEn,
@@ -159,25 +167,41 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
     const placeId = analysis?.matchedPlace?.id ?? currentSample.placeId;
     const place = places.find((p) => p.id === placeId);
     if (!place || !place.is_active) {
-      Alert.alert('Không khả dụng', 'Địa điểm này đang tạm ẩn khỏi hệ thống.');
+      Alert.alert(
+        isVietnamese ? 'Không khả dụng' : 'Unavailable',
+        isVietnamese ? 'Địa điểm này đang tạm ẩn khỏi hệ thống.' : 'This place is temporarily hidden.'
+      );
       return;
     }
     if (!plan) {
-      Alert.alert('Chưa có lịch trình', 'Hãy tạo lịch trình bằng AI trước rồi thêm địa điểm vào.', [
-        { text: 'Để sau', style: 'cancel' },
-        { text: 'Tạo lịch trình', onPress: () => onGoPlanner?.() },
-      ]);
+      Alert.alert(
+        isVietnamese ? 'Chưa có lịch trình' : 'No itinerary yet',
+        isVietnamese
+          ? 'Hãy tạo lịch trình bằng AI trước rồi thêm địa điểm vào.'
+          : 'Generate an AI itinerary first before adding places.',
+        [
+          { text: isVietnamese ? 'Để sau' : 'Later', style: 'cancel' },
+          { text: isVietnamese ? 'Tạo lịch trình' : 'Create Itinerary', onPress: () => onGoPlanner?.() },
+        ]
+      );
       return;
     }
     if (plan.days[0].items.some((it) => it.place_id === place.id)) {
-      Alert.alert('Đã có trong lịch', `${place.name} đã nằm trong Ngày 1.`);
+      Alert.alert(
+        isVietnamese ? 'Đã có trong lịch' : 'Already in itinerary',
+        isVietnamese ? `${place.name} đã nằm trong Ngày 1.` : `${place.name} is already in Day 1.`
+      );
       return;
     }
     addPlaceToDay(0, place);
-    Alert.alert('Đã thêm', `Đã thêm ${place.name} vào Ngày 1.`, [
-      { text: 'Ở lại', style: 'cancel' },
-      { text: 'Xem lịch trình', onPress: () => onAddToItinerary?.() },
-    ]);
+    Alert.alert(
+      isVietnamese ? 'Đã thêm' : 'Added!',
+      isVietnamese ? `Đã thêm ${place.name} vào Ngày 1.` : `Added ${place.name} to Day 1.`,
+      [
+        { text: isVietnamese ? 'Ở lại' : 'Stay here', style: 'cancel' },
+        { text: isVietnamese ? 'Xem lịch trình' : 'View Itinerary', onPress: () => onAddToItinerary?.() },
+      ]
+    );
   };
 
   // ---------- TRẠNG THÁI TỪ CHỐI CAMERA ----------
@@ -187,23 +211,31 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
         <View style={{ width: 100, height: 100, borderRadius: 50, backgroundColor: theme.roseLight, alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
           <Ionicons name="videocam-off-outline" size={46} color={theme.rose} />
         </View>
-        <Text style={{ fontSize: 17, fontWeight: '800', color: theme.text }}>Chưa cấp quyền camera</Text>
+        <Text style={{ fontSize: 17, fontWeight: '800', color: theme.text }}>
+          {isVietnamese ? 'Chưa cấp quyền camera' : 'Camera permission required'}
+        </Text>
         <Text style={{ fontSize: 13, color: theme.textMuted, textAlign: 'center', lineHeight: 20, marginTop: 8 }}>
-          Vivu AI cần camera để chụp món ăn hoặc địa điểm. Bạn có thể cấp quyền trong Cài đặt, hoặc chọn ảnh có sẵn từ thư viện.
+          {isVietnamese
+            ? 'Vivu AI cần camera để chụp món ăn hoặc địa điểm. Bạn có thể cấp quyền trong Cài đặt, hoặc chọn ảnh có sẵn từ thư viện.'
+            : 'Vivu AI needs camera access to snap dishes or landmarks. Grant permission or pick a photo from your library.'}
         </Text>
         <TouchableOpacity
           style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: theme.primary, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 14, marginTop: 18 }}
           onPress={() => setSim({ cameraDenied: false })}
         >
           <Ionicons name="camera" size={16} color="#fff" />
-          <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>Cấp quyền camera</Text>
+          <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>
+            {isVietnamese ? 'Cấp quyền camera' : 'Grant camera access'}
+          </Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 14, marginTop: 10 }}
           onPress={() => setSim({ cameraDenied: false })}
         >
           <Ionicons name="images-outline" size={16} color={theme.text} />
-          <Text style={{ color: theme.text, fontWeight: '700', fontSize: 13 }}>Chọn ảnh từ thư viện</Text>
+          <Text style={{ color: theme.text, fontWeight: '700', fontSize: 13 }}>
+            {isVietnamese ? 'Chọn ảnh từ thư viện' : 'Choose from library'}
+          </Text>
         </TouchableOpacity>
       </View>
     );
@@ -214,7 +246,7 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
     setCustomImageUri(null);
     setIsScanning(true);
     try {
-      setAnalysis(await analyzeVision({ sampleKey: key }));
+      setAnalysis(await analyzeVision({ sampleKey: key, lang: isVietnamese ? 'vi' : 'en' }));
     } catch (error) {
       Alert.alert(isVietnamese ? 'Không thể phân tích ảnh' : 'Could not analyze image', error instanceof Error ? error.message : 'Please try again.');
       setAnalysis(null);
@@ -240,7 +272,13 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
       setCustomImageUri(asset.uri);
       setAnalysis(null);
       setIsScanning(true);
-      setAnalysis(await analyzeVision({ imageBase64: asset.base64 ?? undefined, mimeType: asset.mimeType ?? 'image/jpeg' }));
+      setAnalysis(
+        await analyzeVision({
+          imageBase64: asset.base64 ?? undefined,
+          mimeType: asset.mimeType ?? 'image/jpeg',
+          lang: isVietnamese ? 'vi' : 'en',
+        })
+      );
     } catch (error) {
       Alert.alert(isVietnamese ? 'Không thể phân tích ảnh' : 'Could not analyze image', error instanceof Error ? error.message : 'Please try again.');
     } finally {
@@ -394,10 +432,10 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
               </View>
             </View>
 
-            <Text style={[styles.resultTitle, { color: theme.text }]}>{analysis?.title ?? currentSample.title}</Text>
-            <Text style={[styles.resultDesc, { color: theme.textMuted }]}>{analysis?.description ?? currentSample.desc}</Text>
+            <Text style={[styles.resultTitle, { color: theme.text }]}>{analysis ? analysis.title : currentSample.title}</Text>
+            <Text style={[styles.resultDesc, { color: theme.textMuted }]}>{analysis ? analysis.description : currentSample.desc}</Text>
 
-            {(analysis?.howToEat || currentSample.howToEat) && (
+            {Boolean(analysis ? analysis.howToEat : currentSample.howToEat) && (
               <View
                 style={[
                   styles.howToEatBox,
@@ -408,47 +446,62 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
                   {t('vision_how_to_eat')}
                 </Text>
                 <Text style={{ fontSize: 10, color: theme.text, lineHeight: 15, marginTop: 2 }}>
-                  {analysis?.howToEat ?? currentSample.howToEat}
+                  {analysis ? analysis.howToEat : currentSample.howToEat}
                 </Text>
               </View>
             )}
 
-            <View style={[styles.matchedSection, { borderTopColor: theme.border }]}>
-              <Text style={[styles.matchedLabel, { color: theme.textSub }]}>
-                {t('vision_matched_label')}
-              </Text>
-              <View
-                style={[
-                  styles.matchedBox,
-                  { backgroundColor: theme.bg, borderColor: theme.border },
-                ]}
-              >
-                <View style={{ flex: 1, paddingRight: 8 }}>
-                  <Text style={[styles.matchedName, { color: theme.text }]}>
-                    {analysis ? (analysis.matchedPlace?.name ?? (isVietnamese ? 'Chưa có quán gợi ý' : 'No suggested place')) : currentSample.matchedPlace.name}
-                  </Text>
-                  <Text style={[styles.matchedAddress, { color: theme.textSub }]}>
-                    {analysis ? (analysis.story || analysis.description) : currentSample.matchedPlace.address}
-                  </Text>
-                  <View style={styles.matchedMeta}>
-                    <Text style={[styles.matchedCost, { color: theme.emerald }]}>
-                      {analysis ? (analysis.matchedPlace ? formatCurrency(analysis.matchedPlace.avg_cost) : '—') : currentSample.matchedPlace.cost}
-                    </Text>
-                    <Text style={[styles.matchedDistance, { color: theme.textMuted }]}>
-                      • Cách bạn {currentSample.matchedPlace.distance}
-                    </Text>
-                  </View>
-                </View>
-
-                <ScalePress
-                  style={[styles.addBtn, { backgroundColor: theme.primary }]}
-                  onPress={handleAdd}
+            {(!analysis || analysis.matchedPlace) && (
+              <View style={[styles.matchedSection, { borderTopColor: theme.border }]}>
+                <Text style={[styles.matchedLabel, { color: theme.textSub }]}>
+                  {t('vision_matched_label')}
+                </Text>
+                <View
+                  style={[
+                    styles.matchedBox,
+                    { backgroundColor: theme.bg, borderColor: theme.border },
+                  ]}
                 >
-                  <Ionicons name="add" size={16} color="#fff" />
-                  <Text style={styles.addBtnText}>{t('vision_add_btn')}</Text>
-                </ScalePress>
+                  <View style={{ flex: 1, paddingRight: 8 }}>
+                    <Text style={[styles.matchedName, { color: theme.text }]}>
+                      {analysis?.matchedPlace ? analysis.matchedPlace.name : currentSample.matchedPlace.name}
+                    </Text>
+                    <Text style={[styles.matchedAddress, { color: theme.textSub }]}>
+                      {analysis ? (analysis.story || analysis.description) : currentSample.matchedPlace.address}
+                    </Text>
+                    <View style={styles.matchedMeta}>
+                      <Text style={[styles.matchedCost, { color: theme.emerald }]}>
+                        {analysis?.matchedPlace ? formatCurrency(analysis.matchedPlace.avg_cost) : currentSample.matchedPlace.cost}
+                      </Text>
+                      <Text style={[styles.matchedDistance, { color: theme.textMuted }]}>
+                        •{' '}
+                        {(() => {
+                          const distText = analysis?.matchedPlace
+                            ? formatDistance(
+                                calculateHaversineDistance(
+                                  userCoords.lat,
+                                  userCoords.lng,
+                                  analysis.matchedPlace.lat,
+                                  analysis.matchedPlace.lng
+                                )
+                              )
+                            : currentSample.matchedPlace.distance;
+                          return isVietnamese ? `Cách bạn ${distText}` : `${distText} away`;
+                        })()}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <ScalePress
+                    style={[styles.addBtn, { backgroundColor: theme.primary }]}
+                    onPress={handleAdd}
+                  >
+                    <Ionicons name="add" size={16} color="#fff" />
+                    <Text style={styles.addBtnText}>{t('vision_add_btn')}</Text>
+                  </ScalePress>
+                </View>
               </View>
-            </View>
+            )}
           </FadeInView>
         )}
       </ScrollView>

@@ -19,7 +19,7 @@ import { useTheme } from '../context/ThemeContext';
 import { FadeInView, ScalePress } from '../components/AnimatedUI';
 import { Area, Category, Place, WeatherCondition } from '../types';
 import { Alert } from '../utils/dialog';
-import { calculateHaversineDistance, formatDistance, MOCK_USER_LOCATION } from '../utils/distance';
+import { calculateHaversineDistance, formatDistance, useUserLocation } from '../utils/distance';
 import { formatCurrency } from '../utils/format';
 import { MOCK_TRAVEL_EVENTS } from '../data/mockEvents';
 import { MOCK_SPECIALTIES, SpecialtyDish } from '../data/mockSpecialties';
@@ -75,10 +75,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const handleSuggest = () => {
     if (!user) {
-      Alert.alert('Cần đăng nhập', 'Đăng nhập để đề xuất địa điểm mới.', [
-        { text: 'Để sau', style: 'cancel' },
-        { text: 'Đăng nhập', onPress: () => openAuthModal('login') },
-      ]);
+      Alert.alert(
+        isVietnamese ? 'Cần đăng nhập' : 'Sign in required',
+        isVietnamese ? 'Đăng nhập để đề xuất địa điểm mới.' : 'Please sign in to suggest a new place.',
+        [
+          { text: isVietnamese ? 'Để sau' : 'Later', style: 'cancel' },
+          { text: isVietnamese ? 'Đăng nhập' : 'Sign In', onPress: () => openAuthModal('login') },
+        ]
+      );
       return;
     }
     setSuggestOpen(true);
@@ -95,10 +99,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const handleHeart = (placeId: string) => {
     if (!user) {
-      Alert.alert('Cần đăng nhập', 'Đăng nhập để lưu địa điểm yêu thích của bạn.', [
-        { text: 'Để sau', style: 'cancel' },
-        { text: 'Đăng nhập', onPress: () => openAuthModal('login') },
-      ]);
+      Alert.alert(
+        isVietnamese ? 'Cần đăng nhập' : 'Sign in required',
+        isVietnamese
+          ? 'Đăng nhập để lưu địa điểm yêu thích của bạn.'
+          : 'Please sign in to save your favorite places.',
+        [
+          { text: isVietnamese ? 'Để sau' : 'Later', style: 'cancel' },
+          { text: isVietnamese ? 'Đăng nhập' : 'Sign In', onPress: () => openAuthModal('login') },
+        ]
+      );
       return;
     }
     toggleFavorite(placeId);
@@ -114,11 +124,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return matchArea && matchCategory && matchSearch;
   });
 
+  const { coords: userCoords, isLiveGps, refreshLocation } = useUserLocation();
+
   const nearbyPlaces = places
     .filter((p) => p.is_active)
     .map((p) => ({
       ...p,
-      distance: calculateHaversineDistance(MOCK_USER_LOCATION.lat, MOCK_USER_LOCATION.lng, p.lat, p.lng),
+      distance: calculateHaversineDistance(userCoords.lat, userCoords.lng, p.lat, p.lng),
     }))
     .sort((a, b) => a.distance - b.distance)
     .slice(0, 5);
@@ -137,9 +149,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           />
         }
       >
-        {isLoading && <Text style={{ color: theme.text, padding: 12 }}>Đang tải địa điểm...</Text>}
-        {error && <TouchableOpacity onPress={handleRefresh}><Text style={{ color: theme.text, padding: 12 }}>{error} Nhấn để thử lại.</Text></TouchableOpacity>}
-        {!isLoading && !error && places.length === 0 && <Text style={{ color: theme.text, padding: 12 }}>Chưa có địa điểm đang hoạt động.</Text>}
+        {isLoading && (
+          <Text style={{ color: theme.text, padding: 12 }}>
+            {isVietnamese ? 'Đang tải địa điểm...' : 'Loading places...'}
+          </Text>
+        )}
+        {error && (
+          <TouchableOpacity onPress={handleRefresh}>
+            <Text style={{ color: theme.text, padding: 12 }}>
+              {error} {isVietnamese ? 'Nhấn để thử lại.' : 'Tap to retry.'}
+            </Text>
+          </TouchableOpacity>
+        )}
+        {!isLoading && !error && places.length === 0 && (
+          <Text style={{ color: theme.text, padding: 12 }}>
+            {isVietnamese ? 'Chưa có địa điểm đang hoạt động.' : 'No active places available.'}
+          </Text>
+        )}
         {/* HEADER */}
         <View style={[styles.header, { backgroundColor: theme.headerBg }]}>
           <View style={styles.headerTop}>
@@ -486,9 +512,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {filteredPlaces.length === 0 ? (
           <View style={[styles.emptyCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <Ionicons name="search-outline" size={36} color={theme.textSub} />
-            <Text style={[styles.emptyTitle, { color: theme.text }]}>Không tìm thấy địa điểm</Text>
+            <Text style={[styles.emptyTitle, { color: theme.text }]}>
+              {isVietnamese ? 'Không tìm thấy địa điểm' : 'No places found'}
+            </Text>
             <Text style={[styles.emptyDesc, { color: theme.textMuted }]}>
-              Thử đổi từ khóa, bộ lọc danh mục hoặc khu vực khác nhé.
+              {isVietnamese
+                ? 'Thử đổi từ khóa, bộ lọc danh mục hoặc khu vực khác nhé.'
+                : 'Try another keyword, category filter, or area.'}
             </Text>
             <TouchableOpacity
               style={[styles.emptyBtn, { backgroundColor: theme.blueLight, borderColor: theme.primaryLight }]}
@@ -498,7 +528,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 setSelectedArea('all');
               }}
             >
-              <Text style={[styles.emptyBtnText, { color: theme.primaryLight }]}>Xóa bộ lọc</Text>
+              <Text style={[styles.emptyBtnText, { color: theme.primaryLight }]}>
+                {isVietnamese ? 'Xóa bộ lọc' : 'Clear filters'}
+              </Text>
             </TouchableOpacity>
           </View>
         ) : (
@@ -566,17 +598,38 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <Ionicons name="location" size={16} color={theme.emerald} />
             <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('home_nearby_title')}</Text>
           </View>
+          <TouchableOpacity onPress={refreshLocation}>
+            <Text style={[styles.sectionCount, { color: isLiveGps ? theme.emerald : theme.textMuted, fontWeight: '700' }]}>
+              {isLiveGps
+                ? '• GPS LIVE'
+                : isVietnamese
+                ? '• Lấy GPS thật'
+                : '• Enable Live GPS'}
+            </Text>
+          </TouchableOpacity>
         </View>
 
         {sim.gpsDenied ? (
           <View style={[styles.emptyCard, { backgroundColor: theme.surface, borderColor: theme.border, marginHorizontal: 16 }]}>
             <Ionicons name="location-outline" size={36} color={theme.rose} />
-            <Text style={[styles.emptyTitle, { color: theme.text }]}>Chưa cấp quyền vị trí</Text>
-            <Text style={[styles.emptyDesc, { color: theme.textMuted }]}>
-              Vivu AI cần quyền truy cập GPS để hiển thị địa điểm gần bạn. Bạn vẫn có thể duyệt danh sách ở trên.
+            <Text style={[styles.emptyTitle, { color: theme.text }]}>
+              {isVietnamese ? 'Chưa cấp quyền vị trí' : 'Location permission denied'}
             </Text>
-            <TouchableOpacity style={[styles.emptyBtn, { backgroundColor: theme.primary, borderColor: theme.primary }]} onPress={() => setSim({ gpsDenied: false })}>
-              <Text style={[styles.emptyBtnText, { color: '#fff' }]}>Cấp quyền vị trí</Text>
+            <Text style={[styles.emptyDesc, { color: theme.textMuted }]}>
+              {isVietnamese
+                ? 'Vivu AI cần quyền truy cập GPS để hiển thị địa điểm gần bạn. Bạn vẫn có thể duyệt danh sách ở trên.'
+                : 'Vivu AI needs GPS access to display places near you. You can still browse all places above.'}
+            </Text>
+            <TouchableOpacity
+              style={[styles.emptyBtn, { backgroundColor: theme.primary, borderColor: theme.primary }]}
+              onPress={() => {
+                setSim({ gpsDenied: false });
+                refreshLocation();
+              }}
+            >
+              <Text style={[styles.emptyBtnText, { color: '#fff' }]}>
+                {isVietnamese ? 'Cấp quyền vị trí' : 'Grant location access'}
+              </Text>
             </TouchableOpacity>
           </View>
         ) : (

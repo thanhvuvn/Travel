@@ -3,11 +3,12 @@ import { Image, Linking, Modal, ScrollView, StyleSheet, Text, TextInput, Touchab
 import { Ionicons } from '@expo/vector-icons';
 import { useAppData } from '../context/AppDataContext';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import { usePlaces } from '../context/PlacesContext';
 import { useTheme } from '../context/ThemeContext';
 import { Place } from '../types';
 import { Alert } from '../utils/dialog';
-import { calculateHaversineDistance, formatDistance, MOCK_USER_LOCATION } from '../utils/distance';
+import { calculateHaversineDistance, formatDistance, useUserLocation } from '../utils/distance';
 import { formatCurrency } from '../utils/format';
 
 interface PlaceDetailScreenProps {
@@ -24,6 +25,7 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
   onGoItinerary,
 }) => {
   const { theme } = useTheme();
+  const { isVietnamese } = useLanguage();
   const { user, openAuthModal } = useAuth();
   const { isFavorite, toggleFavorite, plan, addPlaceToDay } = useAppData();
   const { reviews, addReview, reportClosed } = usePlaces();
@@ -35,61 +37,94 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
 
   const handleReportClosed = () => {
     if (!user) {
-      Alert.alert('Cần đăng nhập', 'Đăng nhập để báo cáo thông tin sai.', [
-        { text: 'Để sau', style: 'cancel' },
-        { text: 'Đăng nhập', onPress: () => openAuthModal('login') },
-      ]);
+      Alert.alert(
+        isVietnamese ? 'Cần đăng nhập' : 'Sign in required',
+        isVietnamese ? 'Đăng nhập để báo cáo thông tin sai.' : 'Please sign in to report inaccurate information.',
+        [
+          { text: isVietnamese ? 'Để sau' : 'Later', style: 'cancel' },
+          { text: isVietnamese ? 'Đăng nhập' : 'Sign In', onPress: () => openAuthModal('login') },
+        ]
+      );
       return;
     }
-    Alert.alert('Báo quán đã đóng cửa', `Bạn xác nhận "${place.name}" đã đóng cửa hoặc ngừng hoạt động?`, [
-      { text: 'Hủy', style: 'cancel' },
-      {
-        text: 'Gửi báo cáo',
-        onPress: () => {
-          const res = reportClosed(place.id, user.name);
-          Alert.alert(
-            res === 'ok' ? 'Đã gửi báo cáo' : 'Bạn đã báo rồi',
-            res === 'ok'
-              ? 'Cảm ơn bạn! Admin sẽ kiểm tra lại thông tin địa điểm này.'
-              : 'Báo cáo của bạn cho địa điểm này đang chờ Admin xử lý.'
-          );
+    Alert.alert(
+      isVietnamese ? 'Báo quán đã đóng cửa' : 'Report closed place',
+      isVietnamese
+        ? `Bạn xác nhận "${place.name}" đã đóng cửa hoặc ngừng hoạt động?`
+        : `Confirm that "${place.name}" is closed or no longer operating?`,
+      [
+        { text: isVietnamese ? 'Hủy' : 'Cancel', style: 'cancel' },
+        {
+          text: isVietnamese ? 'Gửi báo cáo' : 'Submit report',
+          onPress: () => {
+            const res = reportClosed(place.id, user.name);
+            Alert.alert(
+              res === 'ok'
+                ? isVietnamese ? 'Đã gửi báo cáo' : 'Report submitted'
+                : isVietnamese ? 'Bạn đã báo rồi' : 'Already reported',
+              res === 'ok'
+                ? isVietnamese
+                  ? 'Cảm ơn bạn! Admin sẽ kiểm tra lại thông tin địa điểm này.'
+                  : 'Thank you! An admin will verify this place shortly.'
+                : isVietnamese
+                ? 'Báo cáo của bạn cho địa điểm này đang chờ Admin xử lý.'
+                : 'Your report for this place is already pending review.'
+            );
+          },
         },
-      },
-    ]);
+      ]
+    );
   };
 
   const handleSubmitReview = () => {
     if (!user) {
-      Alert.alert('Cần đăng nhập', 'Đăng nhập để viết đánh giá.', [
-        { text: 'Để sau', style: 'cancel' },
-        { text: 'Đăng nhập', onPress: () => openAuthModal('login') },
-      ]);
+      Alert.alert(
+        isVietnamese ? 'Cần đăng nhập' : 'Sign in required',
+        isVietnamese ? 'Đăng nhập để viết đánh giá.' : 'Please sign in to write a review.',
+        [
+          { text: isVietnamese ? 'Để sau' : 'Later', style: 'cancel' },
+          { text: isVietnamese ? 'Đăng nhập' : 'Sign In', onPress: () => openAuthModal('login') },
+        ]
+      );
       return;
     }
     if (myComment.trim().length < 5) {
-      Alert.alert('Nội dung quá ngắn', 'Vui lòng viết ít nhất 5 ký tự.');
+      Alert.alert(
+        isVietnamese ? 'Nội dung quá ngắn' : 'Review too short',
+        isVietnamese ? 'Vui lòng viết ít nhất 5 ký tự.' : 'Please write at least 5 characters.'
+      );
       return;
     }
     addReview(place.id, user.name, myRating, myComment.trim());
     setMyComment('');
     setMyRating(5);
-    Alert.alert('Cảm ơn bạn!', 'Đánh giá đã được gửi và đang chờ Admin duyệt.');
+    Alert.alert(
+      isVietnamese ? 'Cảm ơn bạn!' : 'Thank you!',
+      isVietnamese
+        ? 'Đánh giá đã được gửi và đang chờ Admin duyệt.'
+        : 'Your review has been submitted and is pending Admin approval.'
+    );
   };
 
+  const { coords: userCoords } = useUserLocation();
   const fav = isFavorite(place.id);
   const distance = calculateHaversineDistance(
-    MOCK_USER_LOCATION.lat,
-    MOCK_USER_LOCATION.lng,
+    userCoords.lat,
+    userCoords.lng,
     place.lat,
     place.lng
   );
 
   const handleFavorite = () => {
     if (!user) {
-      Alert.alert('Cần đăng nhập', 'Đăng nhập để lưu địa điểm yêu thích của bạn.', [
-        { text: 'Để sau', style: 'cancel' },
-        { text: 'Đăng nhập', onPress: () => openAuthModal('login') },
-      ]);
+      Alert.alert(
+        isVietnamese ? 'Cần đăng nhập' : 'Sign in required',
+        isVietnamese ? 'Đăng nhập để lưu địa điểm yêu thích của bạn.' : 'Please sign in to save favorite places.',
+        [
+          { text: isVietnamese ? 'Để sau' : 'Later', style: 'cancel' },
+          { text: isVietnamese ? 'Đăng nhập' : 'Sign In', onPress: () => openAuthModal('login') },
+        ]
+      );
       return;
     }
     toggleFavorite(place.id);
@@ -98,16 +133,25 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
   const handleDirections = () => {
     const url = `https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lng}`;
     Linking.openURL(url).catch(() =>
-      Alert.alert('Thông báo', 'Không thể mở bản đồ trên thiết bị này.')
+      Alert.alert(
+        isVietnamese ? 'Thông báo' : 'Notice',
+        isVietnamese ? 'Không thể mở bản đồ trên thiết bị này.' : 'Cannot open Maps on this device.'
+      )
     );
   };
 
   const handleAddToPlan = () => {
     if (!plan) {
-      Alert.alert('Chưa có lịch trình', 'Hãy tạo lịch trình bằng AI trước rồi thêm địa điểm này vào.', [
-        { text: 'Để sau', style: 'cancel' },
-        { text: 'Tạo lịch trình', onPress: onGoPlanner },
-      ]);
+      Alert.alert(
+        isVietnamese ? 'Chưa có lịch trình' : 'No itinerary yet',
+        isVietnamese
+          ? 'Hãy tạo lịch trình bằng AI trước rồi thêm địa điểm này vào.'
+          : 'Generate an AI itinerary first before adding this place.',
+        [
+          { text: isVietnamese ? 'Để sau' : 'Later', style: 'cancel' },
+          { text: isVietnamese ? 'Tạo lịch trình' : 'Create Itinerary', onPress: onGoPlanner },
+        ]
+      );
       return;
     }
     setDayPickerOpen(true);
@@ -116,15 +160,26 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
   const pickDay = (dayIndex: number) => {
     const already = plan?.days[dayIndex].items.some((it) => it.place_id === place.id);
     if (already) {
-      Alert.alert('Đã có trong lịch', `${place.name} đã nằm trong Ngày ${dayIndex + 1}.`);
+      Alert.alert(
+        isVietnamese ? 'Đã có trong lịch' : 'Already added',
+        isVietnamese
+          ? `${place.name} đã nằm trong Ngày ${dayIndex + 1}.`
+          : `${place.name} is already in Day ${dayIndex + 1}.`
+      );
       return;
     }
     addPlaceToDay(dayIndex, place);
     setDayPickerOpen(false);
-    Alert.alert('Đã thêm', `Đã thêm ${place.name} vào Ngày ${dayIndex + 1}.`, [
-      { text: 'Ở lại', style: 'cancel' },
-      { text: 'Xem lịch trình', onPress: onGoItinerary },
-    ]);
+    Alert.alert(
+      isVietnamese ? 'Đã thêm' : 'Added!',
+      isVietnamese
+        ? `Đã thêm ${place.name} vào Ngày ${dayIndex + 1}.`
+        : `Added ${place.name} to Day ${dayIndex + 1}.`,
+      [
+        { text: isVietnamese ? 'Ở lại' : 'Stay here', style: 'cancel' },
+        { text: isVietnamese ? 'Xem lịch trình' : 'View Itinerary', onPress: onGoItinerary },
+      ]
+    );
   };
 
   return (
@@ -140,7 +195,9 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
             <Ionicons name={fav ? 'heart' : 'heart-outline'} size={20} color={fav ? '#F43F5E' : '#fff'} />
           </TouchableOpacity>
           <View style={[styles.areaTag, { backgroundColor: place.area === 'danang' ? '#2563EB' : '#EA580C' }]}>
-            <Text style={styles.areaTagText}>{place.area === 'danang' ? 'Đà Nẵng' : 'Hội An'}</Text>
+            <Text style={styles.areaTagText}>
+              {place.area === 'danang' ? (isVietnamese ? 'Đà Nẵng' : 'Da Nang') : isVietnamese ? 'Hội An' : 'Hoi An'}
+            </Text>
           </View>
         </View>
 
@@ -152,7 +209,7 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
             <Ionicons name="star" size={14} color={theme.amber} />
             <Text style={[styles.ratingVal, { color: theme.amber }]}>{place.rating}</Text>
             <Text style={[styles.ratingCount, { color: theme.textSub }]}>
-              ({place.review_count} đánh giá)
+              ({place.review_count} {isVietnamese ? 'đánh giá' : 'reviews'})
             </Text>
           </View>
 
@@ -160,22 +217,22 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
           <View style={styles.infoGrid}>
             <View style={[styles.infoCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <Ionicons name="cash-outline" size={18} color={theme.emerald} />
-              <Text style={[styles.infoLabel, { color: theme.textSub }]}>Giá</Text>
+              <Text style={[styles.infoLabel, { color: theme.textSub }]}>{isVietnamese ? 'Giá' : 'Avg. Cost'}</Text>
               <Text style={[styles.infoValue, { color: theme.text }]}>{formatCurrency(place.avg_cost)}</Text>
             </View>
             <View style={[styles.infoCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <Ionicons name="time-outline" size={18} color={theme.primaryLight} />
-              <Text style={[styles.infoLabel, { color: theme.textSub }]}>Giờ mở cửa</Text>
+              <Text style={[styles.infoLabel, { color: theme.textSub }]}>{isVietnamese ? 'Giờ mở cửa' : 'Open Hours'}</Text>
               <Text style={[styles.infoValue, { color: theme.text }]}>{place.open_hours}</Text>
             </View>
             <View style={[styles.infoCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <Ionicons name="navigate-outline" size={18} color={theme.accent} />
-              <Text style={[styles.infoLabel, { color: theme.textSub }]}>Cách bạn</Text>
+              <Text style={[styles.infoLabel, { color: theme.textSub }]}>{isVietnamese ? 'Cách bạn' : 'Distance'}</Text>
               <Text style={[styles.infoValue, { color: theme.text }]}>{formatDistance(distance)}</Text>
             </View>
           </View>
 
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>Giới thiệu</Text>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>{isVietnamese ? 'Giới thiệu' : 'Overview'}</Text>
           <Text style={[styles.desc, { color: theme.textMuted }]}>{place.description}</Text>
 
           {/* KHUNG GIỜ VÀNG & THỜI TIẾT LÝ TƯỞNG */}
@@ -189,7 +246,7 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 }}>
                 <Ionicons name="sparkles" size={15} color={theme.secondary} />
                 <Text style={[styles.timingTitle, { color: theme.text }]}>
-                  Mẹo Bản Địa & Khung Giờ Vàng
+                  {isVietnamese ? 'Mẹo Bản Địa & Khung Giờ Vàng' : 'Local Tips & Golden Hours'}
                 </Text>
               </View>
 
@@ -198,7 +255,7 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
                   <Text style={{ fontSize: 13 }}>⏰</Text>
                   <View style={{ flex: 1 }}>
                     <Text style={{ fontSize: 11, fontWeight: '700', color: theme.secondary }}>
-                      Khung giờ đẹp nhất:
+                      {isVietnamese ? 'Khung giờ đẹp nhất:' : 'Best time to visit:'}
                     </Text>
                     <Text style={{ fontSize: 11, color: theme.textMuted, lineHeight: 16 }}>
                       {place.best_time}
@@ -214,14 +271,20 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
                   </Text>
                   <View style={{ flex: 1 }}>
                     <Text style={{ fontSize: 11, fontWeight: '700', color: theme.primaryLight }}>
-                      Thời tiết khuyến nghị:
+                      {isVietnamese ? 'Thời tiết khuyến nghị:' : 'Weather suitability:'}
                     </Text>
                     <Text style={{ fontSize: 11, color: theme.textMuted, lineHeight: 16 }}>
                       {place.weather_suitability === 'indoor'
-                        ? 'Thích hợp mọi thời tiết, đặc biệt lý tưởng trú mưa hoặc tránh nắng gắt giữa trưa.'
+                        ? isVietnamese
+                          ? 'Thích hợp mọi thời tiết, đặc biệt lý tưởng trú mưa hoặc tránh nắng gắt giữa trưa.'
+                          : 'Great in any weather — especially ideal for rainy days or escaping midday sun.'
                         : place.weather_suitability === 'sunny'
-                        ? 'Lý tưởng nhất vào ngày nắng đẹp, tầm nhìn thoáng đãng và thuận tiện ngắm cảnh.'
-                        : 'Thích hợp ghé thăm quanh năm, không ngại mưa nắng.'}
+                        ? isVietnamese
+                          ? 'Lý tưởng nhất vào ngày nắng đẹp, tầm nhìn thoáng đãng và thuận tiện ngắm cảnh.'
+                          : 'Best enjoyed on clear, sunny days with wide scenic visibility.'
+                        : isVietnamese
+                        ? 'Thích hợp ghé thăm quanh năm, không ngại mưa nắng.'
+                        : 'Suitable year-round regardless of rain or shine.'}
                     </Text>
                   </View>
                 </View>
@@ -229,7 +292,7 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
             </View>
           )}
 
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>Vị trí</Text>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>{isVietnamese ? 'Vị trí' : 'Location'}</Text>
           <View style={[styles.coordBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <Ionicons name="location" size={16} color={theme.rose} />
             <Text style={[styles.coordText, { color: theme.textMuted }]}>
@@ -251,16 +314,18 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
             activeOpacity={0.8}
           >
             <Ionicons name="flag-outline" size={15} color={theme.rose} />
-            <Text style={{ fontSize: 12, fontWeight: '700', color: theme.rose }}>Báo quán đã đóng cửa / thông tin sai</Text>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: theme.rose }}>
+              {isVietnamese ? 'Báo quán đã đóng cửa / thông tin sai' : 'Report place closed / wrong info'}
+            </Text>
           </TouchableOpacity>
 
           {/* ĐÁNH GIÁ */}
           <Text style={[styles.sectionTitle, { color: theme.text }]}>
-            Đánh giá ({approvedReviews.length})
+            {isVietnamese ? `Đánh giá (${approvedReviews.length})` : `Reviews (${approvedReviews.length})`}
           </Text>
           {approvedReviews.length === 0 ? (
             <Text style={{ fontSize: 12, color: theme.textMuted }}>
-              Chưa có đánh giá nào. Hãy là người đầu tiên!
+              {isVietnamese ? 'Chưa có đánh giá nào. Hãy là người đầu tiên!' : 'No reviews yet. Be the first to share!'}
             </Text>
           ) : (
             approvedReviews.map((r) => (
@@ -280,7 +345,9 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
           )}
 
           <View style={[styles.writeBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <Text style={[styles.reviewName, { color: theme.text }]}>Viết đánh giá của bạn</Text>
+            <Text style={[styles.reviewName, { color: theme.text }]}>
+              {isVietnamese ? 'Viết đánh giá của bạn' : 'Write a review'}
+            </Text>
             <View style={{ flexDirection: 'row', gap: 6, marginVertical: 8 }}>
               {[1, 2, 3, 4, 5].map((n) => (
                 <TouchableOpacity key={n} onPress={() => setMyRating(n)} hitSlop={6}>
@@ -290,7 +357,7 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
             </View>
             <TextInput
               style={[styles.reviewInput, { backgroundColor: theme.bg, borderColor: theme.border, color: theme.text }]}
-              placeholder="Chia sẻ trải nghiệm của bạn..."
+              placeholder={isVietnamese ? 'Chia sẻ trải nghiệm của bạn...' : 'Share your experience...'}
               placeholderTextColor={theme.textSub}
               value={myComment}
               onChangeText={setMyComment}
@@ -298,10 +365,12 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
             />
             <TouchableOpacity style={[styles.reviewSubmit, { backgroundColor: theme.primary }]} onPress={handleSubmitReview}>
               <Ionicons name="send" size={14} color="#fff" />
-              <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>Gửi đánh giá</Text>
+              <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>
+                {isVietnamese ? 'Gửi đánh giá' : 'Submit Review'}
+              </Text>
             </TouchableOpacity>
             <Text style={{ fontSize: 10, color: theme.textSub, marginTop: 6 }}>
-              Đánh giá sẽ hiển thị sau khi Admin duyệt.
+              {isVietnamese ? 'Đánh giá sẽ hiển thị sau khi Admin duyệt.' : 'Reviews appear after Admin approval.'}
             </Text>
           </View>
         </View>
@@ -327,7 +396,9 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
           activeOpacity={0.85}
         >
           <Ionicons name="add-circle-outline" size={18} color="#fff" />
-          <Text style={styles.mainBtnText}>Thêm vào lịch trình</Text>
+          <Text style={styles.mainBtnText}>
+            {isVietnamese ? 'Thêm vào lịch trình' : 'Add to Itinerary'}
+          </Text>
         </TouchableOpacity>
       </View>
 
@@ -335,7 +406,9 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
       <Modal visible={dayPickerOpen} transparent animationType="fade" onRequestClose={() => setDayPickerOpen(false)}>
         <TouchableOpacity style={styles.overlay} activeOpacity={1} onPress={() => setDayPickerOpen(false)}>
           <View style={[styles.sheet, { backgroundColor: theme.surface }]}>
-            <Text style={[styles.sheetTitle, { color: theme.text }]}>Thêm vào ngày nào?</Text>
+            <Text style={[styles.sheetTitle, { color: theme.text }]}>
+              {isVietnamese ? 'Thêm vào ngày nào?' : 'Add to which day?'}
+            </Text>
             {plan?.days.map((d, i) => (
               <TouchableOpacity
                 key={d.day}
@@ -343,9 +416,12 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
                 onPress={() => pickDay(i)}
               >
                 <Text style={[styles.dayOptionText, { color: theme.text }]}>
-                  Ngày {d.day} ({d.area === 'danang' ? 'Đà Nẵng' : 'Hội An'})
+                  {isVietnamese ? 'Ngày' : 'Day'} {d.day} (
+                  {d.area === 'danang' ? (isVietnamese ? 'Đà Nẵng' : 'Da Nang') : isVietnamese ? 'Hội An' : 'Hoi An'})
                 </Text>
-                <Text style={[styles.dayOptionSub, { color: theme.textSub }]}>{d.items.length} điểm</Text>
+                <Text style={[styles.dayOptionSub, { color: theme.textSub }]}>
+                  {d.items.length} {isVietnamese ? 'điểm' : 'stops'}
+                </Text>
               </TouchableOpacity>
             ))}
           </View>

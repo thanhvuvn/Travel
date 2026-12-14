@@ -81,7 +81,7 @@ router.get('/', async (_req, res) => {
     const aiStats = {
       total_calls: aiTotal,
       success_rate: aiTotal > 0 ? Number(((aiSuccess / aiTotal) * 100).toFixed(1)) : 100,
-      avg_time_sec: aiAvg._avg.response_ms ? Number((aiAvg._avg.response_ms / 1000).toFixed(1)) : 2.1,
+      avg_time_sec: aiAvg._avg.response_ms ? Number((aiAvg._avg.response_ms / 1000).toFixed(1)) : 0,
       prompt_tokens_est: aiAvg._sum.tokens_est ?? 0,
     };
 

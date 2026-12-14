@@ -1,3 +1,10 @@
+import { useCallback, useEffect, useState } from 'react';
+
+export interface Coordinates {
+  lat: number;
+  lng: number;
+}
+
 /**
  * Tính khoảng cách giữa 2 toạ độ GPS bằng công thức Haversine (km)
  */
@@ -24,8 +31,60 @@ function deg2rad(deg: number): number {
   return deg * (Math.PI / 180);
 }
 
-/** Vị trí GPS giả lập của người dùng (gần Cầu Sông Hàn, Đà Nẵng) */
-export const MOCK_USER_LOCATION = { lat: 16.068, lng: 108.2215 };
+/** Tọa độ trung tâm Đà Nẵng (chỉ dùng làm điểm neo dự phòng khi thiết bị chưa cấp quyền GPS) */
+export const DANANG_DEFAULT_CENTER: Coordinates = { lat: 16.068, lng: 108.2215 };
+
+let cachedLiveCoords: Coordinates | null = null;
+
+/**
+ * Hook lấy tọa độ GPS thật từ trình duyệt / thiết bị (Geolocation API).
+ * Tự động fallback về trung tâm Đà Nẵng nếu chưa cấp quyền hoặc không hỗ trợ.
+ */
+export function useUserLocation() {
+  const [coords, setCoords] = useState<Coordinates>(cachedLiveCoords ?? DANANG_DEFAULT_CENTER);
+  const [isLiveGps, setIsLiveGps] = useState<boolean>(cachedLiveCoords !== null);
+  const [gpsDenied, setGpsDenied] = useState<boolean>(false);
+
+  const refreshLocation = useCallback(() => {
+    const geo = (
+      globalThis as unknown as {
+        navigator?: {
+          geolocation?: {
+            getCurrentPosition: (
+              success: (pos: { coords: { latitude: number; longitude: number } }) => void,
+              error?: (err: { code?: number }) => void,
+              options?: { enableHighAccuracy?: boolean; timeout?: number; maximumAge?: number }
+            ) => void;
+          };
+        };
+      }
+    ).navigator?.geolocation;
+
+    if (!geo) return;
+
+    geo.getCurrentPosition(
+      (pos) => {
+        const next = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        cachedLiveCoords = next;
+        setCoords(next);
+        setIsLiveGps(true);
+        setGpsDenied(false);
+      },
+      (err) => {
+        if (err?.code === 1) {
+          setGpsDenied(true);
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  }, []);
+
+  useEffect(() => {
+    refreshLocation();
+  }, [refreshLocation]);
+
+  return { coords, isLiveGps, gpsDenied, refreshLocation };
+}
 
 export function formatDistance(km: number): string {
   if (km < 1) {

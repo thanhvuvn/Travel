@@ -2,8 +2,6 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import { apiRequest } from '../services/api';
 import { useAuth } from './AuthContext';
 import { Alert } from '../utils/dialog';
-import { MOCK_REVIEWS } from '../data/mockReviews';
-import { MOCK_REPORTS, MOCK_SUGGESTIONS } from '../data/mockCommunity';
 import { communityApi } from '../services/communityApi';
 import {
   AIStat,
@@ -53,11 +51,11 @@ interface PlacesContextValue {
   deleteReview: (reviewId: string) => void;
 }
 
-const INITIAL_AI_STATS: AIStat = {
-  total_calls: 3890,
-  success_rate: 99.2,
-  avg_time_sec: 2.1,
-  prompt_tokens_est: 142000,
+const EMPTY_AI_STATS: AIStat = {
+  total_calls: 0,
+  success_rate: 100,
+  avg_time_sec: 0,
+  prompt_tokens_est: 0,
 };
 
 const noop = () => {};
@@ -67,15 +65,15 @@ const PlacesContext = createContext<PlacesContextValue>({
   isLoading: false, error: null, refreshPlaces: async () => {},
   resetPlacesToDefault: async () => 0,
   users: [],
-  reviews: MOCK_REVIEWS,
-  suggestions: MOCK_SUGGESTIONS,
-  reports: MOCK_REPORTS,
+  reviews: [],
+  suggestions: [],
+  reports: [],
   addSuggestion: noop,
   approveSuggestion: noop,
   rejectSuggestion: noop,
   reportClosed: () => 'ok',
   resolveReport: noop,
-  aiStats: INITIAL_AI_STATS,
+  aiStats: EMPTY_AI_STATS,
   togglePlaceActive: async () => {},
   addPlace: async () => {},
   updatePlace: async () => {},
@@ -90,15 +88,29 @@ const PlacesContext = createContext<PlacesContextValue>({
 export const PlacesProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [places, setPlaces] = useState<Place[]>([]);
   const [users, setUsers] = useState<ManagedUser[]>([]);
-  const [reviews, setReviews] = useState<Review[]>(MOCK_REVIEWS);
-  const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>(MOCK_SUGGESTIONS);
-  const [reports, setReports] = useState<PlaceReport[]>(MOCK_REPORTS);
-  const [aiStats, setAiStats] = useState<AIStat>(INITIAL_AI_STATS);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [reports, setReports] = useState<PlaceReport[]>([]);
+  const [aiStats, setAiStats] = useState<AIStat>(EMPTY_AI_STATS);
 
   const { user, isLoading: authLoading } = useAuth();
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const requestVersion = useRef(0);
+
+  const refreshCommunity = useCallback(async () => {
+    const [revRes, sugRes, repRes, statsRes] = await Promise.all([
+      communityApi.getReviews(),
+      communityApi.getSuggestions(),
+      communityApi.getReports(),
+      communityApi.getAdminStats(),
+    ]);
+    if (revRes.success && revRes.data) setReviews(revRes.data);
+    if (sugRes.success && sugRes.data) setSuggestions(sugRes.data);
+    if (repRes.success && repRes.data) setReports(repRes.data);
+    if (statsRes.success && statsRes.data) setAiStats(statsRes.data.aiStats);
+  }, []);
+
   const refreshPlaces = useCallback(async () => {
     const version = ++requestVersion.current;
     setIsLoading(true);
@@ -111,10 +123,12 @@ export const PlacesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const accounts = await apiRequest<ManagedUser[]>('/users');
         if (version === requestVersion.current) setUsers(accounts);
       }
+      void refreshCommunity();
     } catch (e) {
       if (version === requestVersion.current) setError(e instanceof Error ? e.message : 'Không thể tải dữ liệu.');
     } finally { if (version === requestVersion.current) setIsLoading(false); }
-  }, [user]);
+  }, [user, refreshCommunity]);
+
   useEffect(() => {
     // Clear data at the session boundary before fetching another account.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -125,37 +139,25 @@ export const PlacesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return invalidate;
   }, [refreshPlaces, authLoading]);
 
-  // Tự động đồng bộ Reviews, Suggestions, Reports & Stats từ Backend nếu server đang chạy
-  useEffect(() => {
-    let mounted = true;
-    (async () => {
-      const [revRes, sugRes, repRes, statsRes] = await Promise.all([
-        communityApi.getReviews(),
-        communityApi.getSuggestions(),
-        communityApi.getReports(),
-        communityApi.getAdminStats(),
-      ]);
-      if (!mounted) return;
-      if (revRes?.success && revRes.data && revRes.data.length > 0) setReviews(revRes.data);
-      if (sugRes?.success && sugRes.data && sugRes.data.length > 0) setSuggestions(sugRes.data);
-      if (repRes?.success && repRes.data && repRes.data.length > 0) setReports(repRes.data);
-      if (statsRes?.success && statsRes.data && statsRes.data.aiStats.total_calls > 0) {
-        setAiStats(statsRes.data.aiStats);
-      }
-    })();
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
   const today = () => new Date().toISOString().slice(0, 10);
 
   const addSuggestion = (userName: string, data: NewSuggestion) => {
+    const tempId = 'temp-s-' + Date.now();
     setSuggestions((prev) => [
-      { id: 's' + Date.now(), ...data, user_name: userName, created_at: today(), status: 'pending' },
+      { id: tempId, ...data, user_name: userName, created_at: today(), status: 'pending' },
       ...prev,
     ]);
-    void communityApi.createSuggestion({ user_name: userName, ...data });
+    void communityApi
+      .createSuggestion({ user_id: user?.id, user_name: userName, ...data })
+      .then((res) => {
+        if (res.success && res.data) {
+          const created = res.data;
+          setSuggestions((prev) => prev.map((s) => (s.id === tempId ? created : s)));
+        } else {
+          setSuggestions((prev) => prev.filter((s) => s.id !== tempId));
+          Alert.alert('Lỗi', res.message || 'Không thể gửi đề xuất địa điểm.');
+        }
+      });
   };
 
   const setSuggestionStatus = (id: string, status: ReviewStatus) =>
@@ -163,13 +165,21 @@ export const PlacesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const rejectSuggestion = (id: string) => {
     setSuggestionStatus(id, 'rejected');
-    void communityApi.rejectSuggestion(id);
+    void communityApi.rejectSuggestion(id).then((res) => {
+      if (!res.success) {
+        Alert.alert('Lỗi', res.message || 'Không thể từ chối đề xuất.');
+        void refreshCommunity();
+      }
+    });
   };
 
   /** Duyệt đề xuất: thêm vào danh sách địa điểm ở trạng thái ẨN, admin bổ sung thông tin rồi mới bật cho AI */
   const approveSuggestion = (id: string) => {
-    void communityApi.approveSuggestion(id).then(result => {
-      if (!result?.success) { Alert.alert('Lỗi', result?.message || 'Không thể duyệt đề xuất.'); return; }
+    void communityApi.approveSuggestion(id).then((result) => {
+      if (!result.success) {
+        Alert.alert('Lỗi', result.message || 'Không thể duyệt đề xuất.');
+        return;
+      }
       setSuggestionStatus(id, 'approved');
       void refreshPlaces();
     });
@@ -178,11 +188,21 @@ export const PlacesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const reportClosed = (placeId: string, userName: string): 'ok' | 'duplicate' => {
     const dup = reports.some((r) => r.place_id === placeId && r.user_name === userName && r.status === 'open');
     if (dup) return 'duplicate';
+    const tempId = 'temp-rp-' + Date.now();
     setReports((prev) => [
-      { id: 'rp' + Date.now(), place_id: placeId, user_name: userName, created_at: today(), status: 'open' },
+      { id: tempId, place_id: placeId, user_name: userName, created_at: today(), status: 'open' },
       ...prev,
     ]);
-    void communityApi.createReport({ place_id: placeId, user_name: userName });
+    void communityApi
+      .createReport({ place_id: placeId, user_id: user?.id, user_name: userName })
+      .then((res) => {
+        if (res.success && res.data) {
+          const created = res.data;
+          setReports((prev) => prev.map((r) => (r.id === tempId ? created : r)));
+        } else {
+          setReports((prev) => prev.filter((r) => r.id !== tempId));
+        }
+      });
     return 'ok';
   };
 
@@ -246,9 +266,10 @@ export const PlacesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
 
   const addReview = (placeId: string, userName: string, rating: number, content: string) => {
+    const tempId = 'temp-r-' + Date.now();
     setReviews((prev) => [
       {
-        id: 'r' + Date.now(),
+        id: tempId,
         place_id: placeId,
         user_name: userName,
         rating,
@@ -258,17 +279,41 @@ export const PlacesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       },
       ...prev,
     ]);
-    void communityApi.createReview({ place_id: placeId, user_name: userName, rating, content });
+    void communityApi
+      .createReview({ place_id: placeId, user_id: user?.id, user_name: userName, rating, content })
+      .then((res) => {
+        if (res.success && res.data) {
+          const created = res.data;
+          setReviews((prev) => prev.map((r) => (r.id === tempId ? created : r)));
+        } else {
+          setReviews((prev) => prev.filter((r) => r.id !== tempId));
+          Alert.alert('Lỗi', res.message || 'Không thể gửi đánh giá.');
+        }
+      });
   };
 
   const setReviewStatus = (reviewId: string, status: ReviewStatus) => {
     setReviews((prev) => prev.map((r) => (r.id === reviewId ? { ...r, status } : r)));
-    void communityApi.updateReviewStatus(reviewId, status);
+    void communityApi.updateReviewStatus(reviewId, status).then((res) => {
+      if (!res.success) {
+        Alert.alert('Lỗi', res.message || 'Không thể cập nhật đánh giá.');
+        void refreshCommunity();
+        return;
+      }
+      void refreshPlaces();
+    });
   };
 
   const deleteReview = (reviewId: string) => {
     setReviews((prev) => prev.filter((r) => r.id !== reviewId));
-    void communityApi.deleteReview(reviewId);
+    void communityApi.deleteReview(reviewId).then((res) => {
+      if (!res.success) {
+        Alert.alert('Lỗi', res.message || 'Không thể xóa đánh giá.');
+        void refreshCommunity();
+        return;
+      }
+      void refreshPlaces();
+    });
   };
 
   return (

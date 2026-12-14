@@ -10,12 +10,14 @@ interface ApiResponse<T> {
   code?: string;
 }
 
-async function request<T>(path: string, options?: RequestInit): Promise<ApiResponse<T> | null> {
+async function request<T>(path: string, options?: RequestInit): Promise<ApiResponse<T>> {
   try {
     return { success: true, data: await apiRequest<T>(path, options) };
-  } catch {
-    // Legacy community contract: null báo không kết nối được; core APIs không fallback.
-    return null;
+  } catch (err) {
+    return {
+      success: false,
+      message: err instanceof Error ? err.message : 'Không thể kết nối máy chủ.',
+    };
   }
 }
 
@@ -31,7 +33,7 @@ export interface AdminStatsPayload {
 export const communityApi = {
   // Reviews
   getReviews: () => request<Review[]>('/reviews'),
-  createReview: (payload: { place_id: string; user_name: string; rating: number; content: string }) =>
+  createReview: (payload: { place_id: string; user_id?: string; user_name: string; rating: number; content: string }) =>
     request<Review>('/reviews', { method: 'POST', body: JSON.stringify(payload) }),
   updateReviewStatus: (id: string, status: ReviewStatus) =>
     request<Review>(`/reviews/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
@@ -41,6 +43,7 @@ export const communityApi = {
   // Suggestions
   getSuggestions: () => request<PlaceSuggestion[]>('/suggestions'),
   createSuggestion: (payload: {
+    user_id?: string;
     user_name: string;
     name: string;
     area: Area;
@@ -56,7 +59,7 @@ export const communityApi = {
 
   // Reports
   getReports: () => request<PlaceReport[]>('/reports'),
-  createReport: (payload: { place_id: string; user_name: string }) =>
+  createReport: (payload: { place_id: string; user_id?: string; user_name: string }) =>
     request<PlaceReport>('/reports', { method: 'POST', body: JSON.stringify(payload) }),
   resolveReport: (id: string, confirmClosed: boolean) =>
     request<{ id: string }>(`/reports/${id}/resolve`, {
