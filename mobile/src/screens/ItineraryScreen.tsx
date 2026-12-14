@@ -37,7 +37,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
   onOpenPlace,
 }) => {
   const { theme } = useTheme();
-  const { t } = useLanguage();
+  const { isVietnamese, t } = useLanguage();
   const { user, openAuthModal } = useAuth();
   const { places } = usePlaces();
   const {
@@ -82,7 +82,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
             onPress={() => openSavedItinerary(saved.id)}
           >
             <Text style={{ color: theme.text, fontWeight: '700' }}>{saved.title}</Text>
-            <Text style={{ color: theme.textMuted, fontSize: 12, marginTop: 4 }}>{saved.days} ngày · {formatCurrency(saved.total_cost)}</Text>
+            <Text style={{ color: theme.textMuted, fontSize: 12, marginTop: 4 }}>{saved.days} {t('itin_days')} · {formatCurrency(saved.total_cost)}</Text>
           </ScalePress>
         ))}
       </View>
@@ -113,34 +113,56 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
   };
 
   const confirmRemove = (index: number) => {
-    Alert.alert('Xóa địa điểm', 'Bỏ địa điểm này khỏi lịch trình?', [
-      { text: 'Hủy', style: 'cancel' },
-      { text: 'Xóa', style: 'destructive', onPress: () => removeItem(dayIndex, index) },
-    ]);
+    Alert.alert(
+      isVietnamese ? 'Xóa địa điểm' : 'Remove place',
+      isVietnamese ? 'Bỏ địa điểm này khỏi lịch trình?' : 'Remove this stop from your itinerary?',
+      [
+        { text: isVietnamese ? 'Hủy' : 'Cancel', style: 'cancel' },
+        { text: isVietnamese ? 'Xóa' : 'Remove', style: 'destructive', onPress: () => removeItem(dayIndex, index) },
+      ]
+    );
   };
 
   const confirmRegenerate = () => {
-    Alert.alert('Tạo lại ngày này', `AI sẽ gợi ý lại toàn bộ các điểm của Ngày ${day.day}. Tiếp tục?`, [
-      { text: 'Hủy', style: 'cancel' },
-      { text: 'Tạo lại', onPress: () => regenerateDay(dayIndex) },
-    ]);
+    Alert.alert(
+      isVietnamese ? 'Tạo lại ngày này' : 'Regenerate day',
+      isVietnamese
+        ? `AI sẽ gợi ý lại toàn bộ các điểm của Ngày ${day.day}. Tiếp tục?`
+        : `AI will suggest a fresh set of places for Day ${day.day}. Continue?`,
+      [
+        { text: isVietnamese ? 'Hủy' : 'Cancel', style: 'cancel' },
+        { text: isVietnamese ? 'Tạo lại' : 'Regenerate', onPress: () => regenerateDay(dayIndex) },
+      ]
+    );
   };
 
   const handleSave = async () => {
     if (!user) {
-      Alert.alert('Yêu cầu đăng nhập', 'Bạn cần đăng nhập để lưu lịch trình.', [
-        { text: 'Để sau', style: 'cancel' },
-        { text: 'Đăng nhập ngay', onPress: () => openAuthModal('login') },
-      ]);
+      Alert.alert(
+        isVietnamese ? 'Yêu cầu đăng nhập' : 'Sign in required',
+        isVietnamese ? 'Bạn cần đăng nhập để lưu lịch trình.' : 'Please sign in to save your itinerary.',
+        [
+          { text: isVietnamese ? 'Để sau' : 'Later', style: 'cancel' },
+          { text: isVietnamese ? 'Đăng nhập ngay' : 'Sign In', onPress: () => openAuthModal('login') },
+        ]
+      );
       return;
     }
     try {
       const ok = await saveCurrentPlan();
       if (ok) {
-        Alert.alert('Đã lưu!', 'Lịch trình đã được lưu vào tài khoản của bạn trên hệ thống.');
+        Alert.alert(
+          isVietnamese ? 'Đã lưu!' : 'Saved!',
+          isVietnamese
+            ? 'Lịch trình đã được lưu vào tài khoản của bạn trên hệ thống.'
+            : 'Your itinerary has been saved to your account.'
+        );
       }
     } catch (error) {
-      Alert.alert('Lỗi lưu lịch trình', error instanceof Error ? error.message : 'Vui lòng thử lại sau.');
+      Alert.alert(
+        isVietnamese ? 'Lỗi lưu lịch trình' : 'Failed to save',
+        error instanceof Error ? error.message : isVietnamese ? 'Vui lòng thử lại sau.' : 'Please try again later.'
+      );
     }
   };
 
@@ -150,7 +172,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
     .sort((a, b) => Number(b.area === day.area) - Number(a.area === day.area));
 
   // Kiểm tra cảnh báo lịch trình bất hợp lý (Tính năng 4)
-  const warnings = inspectSchedule(day, totalCost, budget);
+  const warnings = inspectSchedule(day, totalCost, budget, isVietnamese);
   const hasHoursConflict = warnings.some((w) => w.type === 'hours');
   const perPersonCost = Math.round(totalCost / Math.max(1, plan.params.people));
   const shareUrl = `https://vivuai.vn/plan/DN-HA-${plan.params.days}N${plan.params.people}P`;
@@ -253,7 +275,9 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
             <Text style={[styles.mapPillText, { color: theme.text }]}>OpenStreetMap</Text>
           </View>
           <View style={[styles.areaBadge, { backgroundColor: theme.primary }]}>
-            <Text style={styles.areaBadgeText}>{day.area === 'danang' ? 'Đà Nẵng' : 'Hội An'}</Text>
+            <Text style={styles.areaBadgeText}>
+              {day.area === 'danang' ? (isVietnamese ? 'Đà Nẵng' : 'Da Nang') : isVietnamese ? 'Hội An' : 'Hoi An'}
+            </Text>
           </View>
         </View>
         {day.items.map((it, idx) => (
@@ -292,14 +316,14 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                 onPress={() => setActiveDayIndex(i)}
               >
                 <Text style={[styles.dayTabText, { color: active ? '#fff' : theme.textMuted }]}>
-                  Ngày {d.day} ({d.area === 'danang' ? 'ĐN' : 'HA'})
+                  {t('itin_day_prefix')} {d.day} ({d.area === 'danang' ? (isVietnamese ? 'ĐN' : 'DN') : 'HA'})
                 </Text>
               </TouchableOpacity>
             );
           })}
         </ScrollView>
         <View style={{ alignItems: 'flex-end', marginLeft: 8 }}>
-          <Text style={{ fontSize: 8, color: theme.textSub }}>Ngày này</Text>
+          <Text style={{ fontSize: 8, color: theme.textSub }}>{t('itin_day_cost')}</Text>
           <Text style={{ fontSize: 11, fontWeight: '800', color: theme.amber }}>{formatShortMoney(dayCost)}</Text>
         </View>
       </View>
@@ -328,8 +352,12 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
         {day.items.length > 0 && (
           warnings.length > 0 ? (
             <AccordionBox
-              title={`Phát hiện ${warnings.length} điểm cần lưu ý trong lịch trình`}
-              subtitle="Nhấn để mở rộng chi tiết cảnh báo"
+              title={
+                isVietnamese
+                  ? `Phát hiện ${warnings.length} điểm cần lưu ý trong lịch trình`
+                  : `Found ${warnings.length} schedule notice(s)`
+              }
+              subtitle={isVietnamese ? 'Nhấn để mở rộng chi tiết cảnh báo' : 'Tap to expand warning details'}
               icon="alert-circle"
               accentColor={theme.amber}
               bgColor={theme.surface}
@@ -343,13 +371,15 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                     onPress={() => {
                       optimizeDay(dayIndex);
                       Alert.alert(
-                        'Đã tối ưu!',
-                        'Đã tự động sắp xếp lại thứ tự các điểm theo khung giờ mở cửa hợp lý.'
+                        isVietnamese ? 'Đã tối ưu!' : 'Optimized!',
+                        isVietnamese
+                          ? 'Đã tự động sắp xếp lại thứ tự các điểm theo khung giờ mở cửa hợp lý.'
+                          : 'Stops have been reordered to match valid opening hours.'
                       );
                     }}
                   >
                     <Ionicons name="flash" size={11} color="#fff" />
-                    <Text style={styles.autoFixBtnText}>Tự động sửa giờ</Text>
+                    <Text style={styles.autoFixBtnText}>{t('itin_auto_fix')}</Text>
                   </ScalePress>
                 ) : undefined
               }
@@ -411,7 +441,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
             >
               <Ionicons name="checkmark-done-circle" size={15} color={theme.emerald} />
               <Text style={[styles.validScheduleText, { color: theme.emerald }]}>
-                Lịch trình hợp lý: Giờ mở cửa, khoảng cách và ngân sách đều tối ưu.
+                {t('itin_valid_bar')}
               </Text>
             </FadeInView>
           )
@@ -421,14 +451,16 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
           <View style={[styles.dayEmpty, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <Ionicons name="calendar-outline" size={30} color={theme.textSub} />
             <Text style={[styles.dayEmptyText, { color: theme.textMuted }]}>
-              Ngày này chưa có điểm nào. Bấm &quot;Thêm điểm&quot; hoặc &quot;Tạo lại ngày này&quot;.
+              {isVietnamese
+                ? 'Ngày này chưa có điểm nào. Bấm "Thêm điểm" hoặc "Tạo lại ngày này".'
+                : 'No stops for this day yet. Tap "Add place" or "Regenerate day".'}
             </Text>
           </View>
         ) : (
           day.items.map((item, index) => {
             const first = index === 0;
             const last = index === day.items.length - 1;
-            const hoursConflict = getItemHoursWarning(item);
+            const hoursConflict = getItemHoursWarning(item, isVietnamese);
             const travelOpts = index > 0 ? estimateTravelOptions(day.items[index - 1], item) : null;
             const isFar = !!travelOpts && travelOpts.roadKm >= 12;
 
@@ -462,10 +494,11 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                         { color: isFar ? theme.secondary : theme.textMuted },
                       ]}
                     >
-                      {travelOpts.roadKm.toFixed(1)} km • 🚗 Grab ~{travelOpts.carMinutes}p (~
-                      {formatShortMoney(travelOpts.carCost)}) • 🛵 Xe máy ~{travelOpts.bikeMinutes}p (~
-                      {formatShortMoney(travelOpts.bikeCost)})
-                      {isFar ? ' • Khá xa' : ''}
+                      {travelOpts.roadKm.toFixed(1)} km • 🚗 Grab ~{travelOpts.carMinutes}
+                      {isVietnamese ? 'p' : 'm'} (~{formatShortMoney(travelOpts.carCost)}) • 🛵{' '}
+                      {isVietnamese ? 'Xe máy' : 'Bike'} ~{travelOpts.bikeMinutes}
+                      {isVietnamese ? 'p' : 'm'} (~{formatShortMoney(travelOpts.bikeCost)})
+                      {isFar ? (isVietnamese ? ' • Khá xa' : ' • Far') : ''}
                     </Text>
                   </View>
                 )}
@@ -526,7 +559,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                         </View>
                         {item.place && (
                           <Text style={{ fontSize: 9, color: theme.textSub }} numberOfLines={1}>
-                            Mở: {item.place.open_hours}
+                            {isVietnamese ? 'Mở:' : 'Open:'} {item.place.open_hours}
                           </Text>
                         )}
                       </View>
@@ -593,7 +626,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
 
                     <View style={[styles.cardFooter, { borderTopColor: theme.border }]}>
                       <Text style={{ fontSize: 10, color: theme.textSub }}>
-                        Dự trù:{' '}
+                        {t('itin_est_cost')}{' '}
                         <Text style={{ color: theme.emerald, fontWeight: '700' }}>
                           {formatCurrency(item.est_cost)}
                         </Text>
@@ -601,7 +634,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                       <TouchableOpacity style={styles.navLink} onPress={() => openMaps(item)}>
                         <Ionicons name="location-outline" size={12} color={theme.accent} />
                         <Text style={{ fontSize: 10, color: theme.accent, fontWeight: '600' }}>
-                          Dẫn đường
+                          {t('itin_directions')}
                         </Text>
                       </TouchableOpacity>
                     </View>
@@ -632,10 +665,14 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
         <ScalePress
           style={[styles.iconBtn, { backgroundColor: theme.roseLight, borderColor: theme.rose }]}
           onPress={() =>
-            Alert.alert('Xóa lịch trình', 'Xóa toàn bộ lịch trình hiện tại?', [
-              { text: 'Hủy', style: 'cancel' },
-              { text: 'Xóa', style: 'destructive', onPress: clearPlan },
-            ])
+            Alert.alert(
+              isVietnamese ? 'Xóa lịch trình' : 'Clear itinerary',
+              isVietnamese ? 'Xóa toàn bộ lịch trình hiện tại?' : 'Clear the entire current itinerary?',
+              [
+                { text: isVietnamese ? 'Hủy' : 'Cancel', style: 'cancel' },
+                { text: isVietnamese ? 'Xóa' : 'Clear', style: 'destructive', onPress: clearPlan },
+              ]
+            )
           }
         >
           <Ionicons name="trash-outline" size={18} color={theme.rose} />
@@ -647,7 +684,9 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
         <View style={styles.overlay}>
           <View style={[styles.sheet, { backgroundColor: theme.surface }]}>
             <View style={[styles.sheetHeader, { borderBottomColor: theme.border }]}>
-              <Text style={[styles.sheetTitle, { color: theme.text }]}>Thêm điểm vào Ngày {day.day}</Text>
+              <Text style={[styles.sheetTitle, { color: theme.text }]}>
+                {isVietnamese ? `Thêm điểm vào Ngày ${day.day}` : `Add stop to Day ${day.day}`}
+              </Text>
               <TouchableOpacity onPress={() => setAddOpen(false)}>
                 <Ionicons name="close" size={22} color={theme.textMuted} />
               </TouchableOpacity>
@@ -655,7 +694,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
             <ScrollView contentContainerStyle={{ padding: 14, gap: 8 }}>
               {addable.length === 0 && (
                 <Text style={{ color: theme.textMuted, textAlign: 'center', padding: 20 }}>
-                  Không còn địa điểm nào để thêm.
+                  {isVietnamese ? 'Không còn địa điểm nào để thêm.' : 'No more places available to add.'}
                 </Text>
               )}
               {addable.map((p) => (
@@ -671,7 +710,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.addName, { color: theme.text }]} numberOfLines={1}>{p.name}</Text>
                     <Text style={{ fontSize: 10, color: theme.textSub }}>
-                      {p.area === 'danang' ? 'Đà Nẵng' : 'Hội An'} • {formatCurrency(p.avg_cost)} • Mở: {p.open_hours}
+                      {p.area === 'danang' ? (isVietnamese ? 'Đà Nẵng' : 'Da Nang') : isVietnamese ? 'Hội An' : 'Hoi An'} • {formatCurrency(p.avg_cost)} • {isVietnamese ? 'Mở:' : 'Open:'} {p.open_hours}
                     </Text>
                   </View>
                   <Ionicons name="add-circle" size={24} color={theme.primary} />
@@ -690,7 +729,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Ionicons name="share-social" size={18} color={theme.primaryLight} />
                 <Text style={[styles.sheetTitle, { color: theme.text }]}>
-                  Chia sẻ Lịch trình Nhóm
+                  {isVietnamese ? 'Chia sẻ Lịch trình Nhóm' : 'Share Group Itinerary'}
                 </Text>
               </View>
               <TouchableOpacity onPress={() => setShareOpen(false)}>
@@ -710,7 +749,9 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                   <View>
                     <Text style={styles.sharePassBadge}>VIVU AI TRAVEL PASS</Text>
                     <Text style={styles.sharePassTitle}>
-                      Hành Trình Đà Nẵng - Hội An ({plan.params.days} Ngày)
+                      {isVietnamese
+                        ? `Hành Trình Đà Nẵng - Hội An (${plan.params.days} Ngày)`
+                        : `Da Nang - Hoi An Trip (${plan.params.days} Days)`}
                     </Text>
                   </View>
                   <Ionicons name="airplane" size={24} color="#fff" />
@@ -718,19 +759,25 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
 
                 <View style={styles.shareStatsRow}>
                   <View style={styles.shareStatItem}>
-                    <Text style={[styles.shareStatLabel, { color: theme.textSub }]}>Số người</Text>
+                    <Text style={[styles.shareStatLabel, { color: theme.textSub }]}>
+                      {isVietnamese ? 'Số người' : 'Travelers'}
+                    </Text>
                     <Text style={[styles.shareStatVal, { color: theme.text }]}>
-                      {plan.params.people} khách
+                      {plan.params.people} {isVietnamese ? 'khách' : 'guests'}
                     </Text>
                   </View>
                   <View style={styles.shareStatItem}>
-                    <Text style={[styles.shareStatLabel, { color: theme.textSub }]}>Tổng chi phí</Text>
+                    <Text style={[styles.shareStatLabel, { color: theme.textSub }]}>
+                      {isVietnamese ? 'Tổng chi phí' : 'Total cost'}
+                    </Text>
                     <Text style={[styles.shareStatVal, { color: theme.emerald }]}>
                       {formatShortMoney(totalCost)}
                     </Text>
                   </View>
                   <View style={styles.shareStatItem}>
-                    <Text style={[styles.shareStatLabel, { color: theme.textSub }]}>Mỗi người</Text>
+                    <Text style={[styles.shareStatLabel, { color: theme.textSub }]}>
+                      {isVietnamese ? 'Mỗi người' : 'Per person'}
+                    </Text>
                     <Text style={[styles.shareStatVal, { color: theme.amber }]}>
                       ~{formatShortMoney(perPersonCost)}
                     </Text>
@@ -743,7 +790,9 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                     style={[styles.shareDayBox, { borderTopColor: theme.border }]}
                   >
                     <Text style={[styles.shareDayTitle, { color: theme.primaryLight }]}>
-                      📅 Ngày {d.day}: {d.area === 'danang' ? 'Đà Nẵng' : 'Hội An'} ({d.items.length} điểm)
+                      📅 {t('itin_day_prefix')} {d.day}:{' '}
+                      {d.area === 'danang' ? (isVietnamese ? 'Đà Nẵng' : 'Da Nang') : isVietnamese ? 'Hội An' : 'Hoi An'} ({d.items.length}{' '}
+                      {isVietnamese ? 'điểm' : 'stops'})
                     </Text>
                     {d.items.map((it, idx) => (
                       <Text
@@ -782,7 +831,9 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                 >
                   <Ionicons name="copy-outline" size={16} color="#fff" />
                   <Text style={styles.shareActionPrimaryText}>
-                    Sao chép Lịch trình & Link (Gửi Zalo / Messenger)
+                    {isVietnamese
+                      ? 'Sao chép Lịch trình & Link (Gửi Zalo / Messenger)'
+                      : 'Copy Itinerary & Link'}
                   </Text>
                 </TouchableOpacity>
 
@@ -796,7 +847,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                   >
                     <Ionicons name="share-outline" size={15} color={theme.primaryLight} />
                     <Text style={[styles.shareSecondaryText, { color: theme.primaryLight }]}>
-                      Chia sẻ qua App
+                      {isVietnamese ? 'Chia sẻ qua App' : 'Share via App'}
                     </Text>
                   </TouchableOpacity>
 
@@ -809,7 +860,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                   >
                     <Ionicons name="document-text-outline" size={15} color={theme.secondary} />
                     <Text style={[styles.shareSecondaryText, { color: theme.secondary }]}>
-                      Xuất PDF / In
+                      {isVietnamese ? 'Xuất PDF / In' : 'Export PDF / Print'}
                     </Text>
                   </TouchableOpacity>
                 </View>

@@ -51,12 +51,19 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
 
   const budgetPresets = [1500000, 3000000, 5000000, 8000000];
 
-  const loadingQuotes = [
-    'Vivu AI đang kết nối danh sách địa điểm thật...',
-    'Đang gom cụm địa điểm gần nhau để tiết kiệm thời gian di chuyển...',
-    'Đang cân đối chi phí theo ngân sách của bạn...',
-    'Hoàn tất! Đang vẽ lộ trình lên bản đồ...',
-  ];
+  const loadingQuotes = isVietnamese
+    ? [
+        'Vivu AI đang kết nối danh sách địa điểm thật...',
+        'Đang gom cụm địa điểm gần nhau để tiết kiệm thời gian di chuyển...',
+        'Đang cân đối chi phí theo ngân sách của bạn...',
+        'Hoàn tất! Đang vẽ lộ trình lên bản đồ...',
+      ]
+    : [
+        'Connecting to verified local places...',
+        'Clustering nearby spots to minimize travel time...',
+        'Balancing activities with your estimated budget...',
+        'Almost done! Plotting your route on the map...',
+      ];
 
   const toggleInterest = (key: string) => {
     if (interests.includes(key)) {
@@ -249,7 +256,7 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
                           { color: isActive ? '#fff' : theme.textMuted },
                         ]}
                       >
-                        {d}N
+                        {d}{isVietnamese ? 'N' : 'D'}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -283,7 +290,7 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
                           { color: isActive ? '#fff' : theme.textMuted },
                         ]}
                       >
-                        {p === 1 ? 'Solo' : p === 2 ? 'Đôi' : `${p}ng`}
+                        {p === 1 ? 'Solo' : p === 2 ? (isVietnamese ? 'Đôi' : 'Pair') : isVietnamese ? `${p}ng` : `${p}p`}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -378,7 +385,11 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
                       isActive && { fontWeight: '800' },
                     ]}
                   >
-                    {val >= 1000000 ? `${val / 1000000} Triệu` : `${val / 1000}k`}
+                    {val >= 1000000
+                      ? isVietnamese
+                        ? `${val / 1000000} Triệu`
+                        : `${val / 1000000}M`
+                      : `${val / 1000}k`}
                   </Text>
                 </TouchableOpacity>
               );
@@ -402,12 +413,16 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
 
           {/* Chọn sự kiện */}
           <Text style={[styles.fieldLabel, { color: theme.textMuted, marginTop: 10 }]}>
-            Sự kiện hoặc Lễ hội đặc biệt
+            {isVietnamese ? 'Sự kiện hoặc Lễ hội đặc biệt' : 'Special Event or Festival'}
           </Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginTop: 6 }}>
             {[
-              { id: 'none', title: 'Tự do / Thường nhật', icon: '✨' },
-              ...MOCK_TRAVEL_EVENTS.map((e) => ({ id: e.id, title: e.title, icon: e.icon })),
+              { id: 'none', title: isVietnamese ? 'Tự do / Thường nhật' : 'Flexible / Everyday', icon: '✨' },
+              ...MOCK_TRAVEL_EVENTS.map((e) => ({
+                id: e.id,
+                title: isVietnamese ? e.title : e.titleEn || e.title,
+                icon: e.icon,
+              })),
             ].map((ev) => {
               const active = selectedEvent === ev.id;
               return (
@@ -437,7 +452,7 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
 
           {/* Chọn thời tiết */}
           <Text style={[styles.fieldLabel, { color: theme.textMuted, marginTop: 12 }]}>
-            Điều kiện thời tiết dự kiến
+            {isVietnamese ? 'Điều kiện thời tiết dự kiến' : 'Expected Weather Condition'}
           </Text>
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
             {[
@@ -531,7 +546,9 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
 
           {role === 'guest' && (
             <Text style={[styles.disclaimerText, { color: theme.textSub, marginTop: 8 }]}>
-              Khách dùng thử: còn {Math.max(0, GUEST_AI_LIMIT - guestUsed)}/{GUEST_AI_LIMIT} lượt tạo lịch (không lưu).
+              {isVietnamese
+                ? `Khách dùng thử: còn ${Math.max(0, GUEST_AI_LIMIT - guestUsed)}/${GUEST_AI_LIMIT} lượt tạo lịch (không lưu).`
+                : `Guest trial: ${Math.max(0, GUEST_AI_LIMIT - guestUsed)}/${GUEST_AI_LIMIT} generations left (unsaved).`}
             </Text>
           )}
 
@@ -552,17 +569,29 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
               />
               <Text style={[styles.errorTitle, { color: theme.text }]}>
                 {errorKind === 'limit'
-                  ? 'Bạn đã hết lượt dùng thử'
+                  ? isVietnamese
+                    ? 'Bạn đã hết lượt dùng thử'
+                    : 'Trial limit reached'
                   : errorKind === 'empty'
-                  ? 'Không đủ địa điểm để lập lịch'
-                  : 'AI đang gặp sự cố'}
+                  ? isVietnamese
+                    ? 'Không đủ địa điểm để lập lịch'
+                    : 'Not enough places available'
+                  : isVietnamese
+                  ? 'AI đang gặp sự cố'
+                  : 'AI service unavailable'}
               </Text>
               <Text style={[styles.errorDesc, { color: theme.textMuted }]}>
                 {errorKind === 'limit'
-                  ? `Khách vãng lai chỉ được tạo ${GUEST_AI_LIMIT} lịch trình. Đăng nhập để tạo không giới hạn và lưu lịch trình.`
+                  ? isVietnamese
+                    ? `Khách vãng lai chỉ được tạo ${GUEST_AI_LIMIT} lịch trình. Đăng nhập để tạo không giới hạn và lưu lịch trình.`
+                    : `Guest visitors can generate up to ${GUEST_AI_LIMIT} itineraries. Sign in for unlimited plans and cloud saving.`
                   : errorKind === 'empty'
-                  ? 'Khu vực bạn chọn hiện chưa có địa điểm nào đang hoạt động. Hãy thử chọn khu vực khác.'
-                  : 'Không nhận được phản hồi hợp lệ từ AI hoặc mất kết nối mạng. Vui lòng thử lại sau ít giây.'}
+                  ? isVietnamese
+                    ? 'Khu vực bạn chọn hiện chưa có địa điểm nào đang hoạt động. Hãy thử chọn khu vực khác.'
+                    : 'No active places found in the selected area. Please try another area.'
+                  : isVietnamese
+                  ? 'Không nhận được phản hồi hợp lệ từ AI hoặc mất kết nối mạng. Vui lòng thử lại sau ít giây.'
+                  : 'Could not reach the AI service or network failed. Please try again in a few seconds.'}
               </Text>
               <TouchableOpacity
                 style={[
@@ -573,7 +602,13 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
               >
                 <Ionicons name={errorKind === 'limit' ? 'log-in-outline' : 'refresh'} size={15} color="#fff" />
                 <Text style={styles.errorBtnText}>
-                  {errorKind === 'limit' ? 'Đăng nhập ngay' : 'Thử lại'}
+                  {errorKind === 'limit'
+                    ? isVietnamese
+                      ? 'Đăng nhập ngay'
+                      : 'Sign In Now'
+                    : isVietnamese
+                    ? 'Thử lại'
+                    : 'Retry'}
                 </Text>
               </TouchableOpacity>
             </View>

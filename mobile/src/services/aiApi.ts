@@ -73,6 +73,7 @@ export function analyzeVision(payload: {
   imageBase64?: string;
   mimeType?: string;
   sampleKey?: string;
+  lang?: 'vi' | 'en';
 }) {
   return apiRequest<VisionAnalysisResponse>('/ai/vision', {
     method: 'POST',

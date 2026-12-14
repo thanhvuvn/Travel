@@ -40,7 +40,7 @@ export function parseTimeRange(rangeStr: string): [number, number] | null {
 /**
  * Kiểm tra xem một mục trong lịch trình có bị lệch giờ mở cửa của địa điểm không
  */
-export function getItemHoursWarning(item: ItineraryItem): string | null {
+export function getItemHoursWarning(item: ItineraryItem, isVietnamese = true): string | null {
   const place = item.place;
   if (!place) return null;
 
@@ -53,12 +53,16 @@ export function getItemHoursWarning(item: ItineraryItem): string | null {
 
   // Nếu đến trước giờ mở cửa hơn 15 phút
   if (slotStart < openStart - 15) {
-    return `Quán mở cửa lúc ${place.open_hours} (bạn đang xếp lúc ${item.time})`;
+    return isVietnamese
+      ? `Quán mở cửa lúc ${place.open_hours} (bạn đang xếp lúc ${item.time})`
+      : `Opens ${place.open_hours} (scheduled at ${item.time})`;
   }
 
   // Nếu kết thúc sau giờ đóng cửa hơn 15 phút
   if (slotEnd > openEnd + 15) {
-    return `Điểm này đóng cửa lúc ${place.open_hours.split('-')[1]?.trim()} (bạn đang xếp lúc ${item.time})`;
+    return isVietnamese
+      ? `Điểm này đóng cửa lúc ${place.open_hours.split('-')[1]?.trim()} (bạn đang xếp lúc ${item.time})`
+      : `Closes at ${place.open_hours.split('-')[1]?.trim()} (scheduled at ${item.time})`;
   }
 
   return null;
@@ -118,7 +122,8 @@ export function estimateTravelOptions(
 export function inspectSchedule(
   day: ItineraryDay,
   totalCost: number,
-  budget: number
+  budget: number,
+  isVietnamese = true
 ): ScheduleWarning[] {
   const warnings: ScheduleWarning[] = [];
 
@@ -129,20 +134,22 @@ export function inspectSchedule(
       id: 'warn-budget',
       type: 'budget',
       severity: 'high',
-      title: 'Tổng chi phí vượt ngân sách',
-      detail: `Chi phí dự kiến đang vượt ${formatCurrency(diff)} so với mức ngân sách ${formatCurrency(budget)}.`,
+      title: isVietnamese ? 'Tổng chi phí vượt ngân sách' : 'Total cost exceeds budget',
+      detail: isVietnamese
+        ? `Chi phí dự kiến đang vượt ${formatCurrency(diff)} so với mức ngân sách ${formatCurrency(budget)}.`
+        : `Estimated cost exceeds your ${formatCurrency(budget)} budget by ${formatCurrency(diff)}.`,
     });
   }
 
   // 2. Cảnh báo xung đột giờ mở cửa của từng điểm
   day.items.forEach((item, idx) => {
-    const hoursIssue = getItemHoursWarning(item);
+    const hoursIssue = getItemHoursWarning(item, isVietnamese);
     if (hoursIssue && item.place) {
       warnings.push({
         id: `warn-hours-${item.id}`,
         type: 'hours',
         severity: 'high',
-        title: `Lệch giờ mở cửa: ${item.place.name}`,
+        title: isVietnamese ? `Lệch giờ mở cửa: ${item.place.name}` : `Opening-hours conflict: ${item.place.name}`,
         detail: hoursIssue,
         itemIndex: idx,
       });
@@ -159,8 +166,12 @@ export function inspectSchedule(
         id: `warn-dist-${curr.id}`,
         type: 'distance',
         severity: 'medium',
-        title: `Quãng đường xa (${travel.roadKm.toFixed(1)} km ~ ${travel.minutes} phút)`,
-        detail: `Di chuyển từ "${prev.place.name}" sang "${curr.place.name}" khá xa trong cùng một buổi.`,
+        title: isVietnamese
+          ? `Quãng đường xa (${travel.roadKm.toFixed(1)} km ~ ${travel.minutes} phút)`
+          : `Long distance (${travel.roadKm.toFixed(1)} km ~ ${travel.minutes} mins)`,
+        detail: isVietnamese
+          ? `Di chuyển từ "${prev.place.name}" sang "${curr.place.name}" khá xa trong cùng một buổi.`
+          : `Traveling from "${prev.place.name}" to "${curr.place.name}" is quite far in one session.`,
         itemIndex: i,
       });
     }
