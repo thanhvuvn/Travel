@@ -17,7 +17,7 @@ const TIME_SLOTS = [
 
 function getGeminiConfig() {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  const model = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+  const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
   const proxyUrl = (process.env.SUPABASE_GEMINI_FUNCTION_URL || '').trim();
   const proxyToken = (process.env.GEMINI_PROXY_TOKEN || '').trim();
   return {
@@ -208,11 +208,14 @@ async function callGemini(parts: unknown[]): Promise<{ text: string; tokensEst: 
   const timeout = setTimeout(() => controller.abort(), 28000);
   try {
     if (cfg.apiKey) {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`;
       const response = await fetch(url, {
         method: 'POST',
         signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': cfg.apiKey,
+        },
         body: JSON.stringify({
           contents: [{ parts }],
           generationConfig: { temperature: 0.4, responseMimeType: 'application/json' },
