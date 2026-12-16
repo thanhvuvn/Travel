@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
+  Linking,
   Modal,
+  NativeModules,
   Platform,
   ScrollView,
   StyleSheet,
@@ -11,9 +14,12 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
+import * as AuthSession from 'expo-auth-session';
 import * as Google from 'expo-auth-session/providers/google';
-import { useAuth } from '../context/AuthContext';
+import { PKCE_VERIFIER_KEY, useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { Alert } from '../utils/dialog';
@@ -23,6 +29,19 @@ WebBrowser.maybeCompleteAuthSession();
 const GOOGLE_WEB_CLIENT_ID = (process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || '').trim();
 const GOOGLE_ANDROID_CLIENT_ID = (process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || GOOGLE_WEB_CLIENT_ID).trim();
 const GOOGLE_IOS_CLIENT_ID = (process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || GOOGLE_WEB_CLIENT_ID).trim();
+const SUPABASE_URL = (process.env.EXPO_PUBLIC_SUPABASE_URL || '').trim().replace(/\/$/, '');
+
+function extractOAuthParam(url: string, key: string): string | undefined {
+  const hashIdx = url.indexOf('#');
+  const queryIdx = url.indexOf('?');
+  const raw = hashIdx >= 0 ? url.slice(hashIdx + 1) : queryIdx >= 0 ? url.slice(queryIdx + 1) : '';
+  if (!raw) return undefined;
+  for (const pair of raw.split('&')) {
+    const [k, v = ''] = pair.split('=');
+    if (decodeURIComponent(k) === key) return decodeURIComponent(v.replace(/\+/g, ' '));
+  }
+  return undefined;
+}
 
 type AuthMode = 'login' | 'register' | 'forgot';
 
@@ -30,7 +49,9 @@ export const AuthModal: React.FC = () => {
   const { theme } = useTheme();
   const { isVietnamese } = useLanguage();
   const {
+    user,
     isAuthModalVisible,
+    isGoogleSigningIn,
     authModalInitialTab,
     closeAuthModal,
     login,
@@ -53,6 +74,12 @@ export const AuthModal: React.FC = () => {
     androidClientId: GOOGLE_ANDROID_CLIENT_ID || 'unconfigured-android-client-id',
     iosClientId: GOOGLE_IOS_CLIENT_ID || 'unconfigured-ios-client-id',
   });
+
+  useEffect(() => {
+    if (user && isAuthModalVisible) {
+      closeAuthModal();
+    }
+  }, [user, isAuthModalVisible, closeAuthModal]);
 
   useEffect(() => {
     if (isAuthModalVisible) {
@@ -84,9 +111,60 @@ export const AuthModal: React.FC = () => {
   const handleGooglePress = async () => {
     if (submitting || isLoading) return;
     setErrorMsg('');
+
+    // Trên điện thoại: làm đúng chuẩn như medicare-plus — lấy exp:// từ Constants.hostUri và mở bằng Linking.openURL
+    if (Platform.OS !== 'web' && SUPABASE_URL) {
+      try {
+        setSubmitting(true);
+        const randomBytes = Crypto.getRandomBytes(32);
+        const codeVerifier = Array.from(randomBytes)
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('');
+        await AsyncStorage.setItem(PKCE_VERIFIER_KEY, codeVerifier);
+
+        const digestB64 = await Crypto.digestStringAsync(
+          Crypto.CryptoDigestAlgorithm.SHA256,
+          codeVerifier,
+          { encoding: Crypto.CryptoEncoding.BASE64 }
+        );
+        const codeChallenge = digestB64
+          .replace(/\+/g, '-')
+          .replace(/\//g, '_')
+          .replace(/=+$/, '');
+
+        let redirectUri = AuthSession.makeRedirectUri({ path: 'auth/callback' });
+        const scriptUrl: string | undefined = NativeModules.SourceCode?.scriptURL;
+        const metroMatch = scriptUrl ? /^https?:\/\/([^/]+)/i.exec(scriptUrl) : null;
+        if (metroMatch && !metroMatch[1].startsWith('localhost')) {
+          redirectUri = `exp://${metroMatch[1]}/--/auth/callback`;
+        } else {
+          const initialUrl = await Linking.getInitialURL();
+          if (initialUrl && initialUrl.startsWith('exp://')) {
+            const base = initialUrl.replace(/\/+$/, '').split('/--/')[0];
+            redirectUri = `${base}/--/auth/callback`;
+          }
+        }
+
+        const authUrl = `${SUPABASE_URL}/auth/v1/authorize?provider=google&code_challenge=${encodeURIComponent(codeChallenge)}&code_challenge_method=s256&redirect_to=${encodeURIComponent(redirectUri)}`;
+        closeAuthModal();
+        await Linking.openURL(authUrl);
+      } catch {
+        setErrorMsg(
+          isVietnamese
+            ? 'Không thể mở đăng nhập Google. Vui lòng thử lại.'
+            : 'Could not open Google Sign-In. Please try again.'
+        );
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     if (!GOOGLE_WEB_CLIENT_ID) {
       setErrorMsg(
-        'Chưa cấu hình EXPO_PUBLIC_GOOGLE_CLIENT_ID trong mobile/.env để mở đăng nhập Google.'
+        isVietnamese
+          ? 'Chưa cấu hình EXPO_PUBLIC_GOOGLE_CLIENT_ID trong mobile/.env để mở đăng nhập Google.'
+          : 'EXPO_PUBLIC_GOOGLE_CLIENT_ID is not configured in mobile/.env.'
       );
       return;
     }
@@ -134,8 +212,26 @@ export const AuthModal: React.FC = () => {
   };
 
   return (
+    <>
     <Modal
-      visible={isAuthModalVisible}
+      visible={isGoogleSigningIn && !user}
+      animationType="fade"
+      transparent
+    >
+      <View style={styles.googleLoadingOverlay}>
+        <View style={[styles.googleLoadingCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <ActivityIndicator size="large" color={theme.primary} />
+          <Text style={[styles.googleLoadingTitle, { color: theme.text }]}>
+            {isVietnamese ? 'Đang đăng nhập Google...' : 'Signing in with Google...'}
+          </Text>
+          <Text style={[styles.googleLoadingSub, { color: theme.textMuted }]}>
+            {isVietnamese ? 'Đang đồng bộ tài khoản của bạn' : 'Syncing your account'}
+          </Text>
+        </View>
+      </View>
+    </Modal>
+    <Modal
+      visible={isAuthModalVisible && !user && !isGoogleSigningIn}
       animationType="slide"
       transparent
       onRequestClose={closeAuthModal}
@@ -431,10 +527,43 @@ export const AuthModal: React.FC = () => {
         </View>
       </KeyboardAvoidingView>
     </Modal>
+    </>
   );
 };
 
 const styles = StyleSheet.create({
+  googleLoadingOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  googleLoadingCard: {
+    width: '100%',
+    maxWidth: 260,
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingVertical: 24,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+    gap: 10,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.16,
+    shadowRadius: 16,
+    elevation: 6,
+  },
+  googleLoadingTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  googleLoadingSub: {
+    fontSize: 12,
+    textAlign: 'center',
+  },
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.65)',
