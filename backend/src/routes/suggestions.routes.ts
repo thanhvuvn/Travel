@@ -105,7 +105,7 @@ router.patch('/:id/approve', async (req, res) => {
           lat: suggestion.lat ?? center.lat,
           lng: suggestion.lng ?? center.lng,
           description: suggestion.note || 'Địa điểm do người dùng đề xuất, đang chờ Admin bổ sung thông tin.',
-          image: 'https://images.unsplash.com/photo-1544025162-d76694265947?w=600&auto=format&fit=crop&q=80',
+          image: 'https://raw.githubusercontent.com/thanhvuvn/Travel/main/backend/public/images/dn07.jpg',
           avg_cost: 0,
           open_hours: 'Chưa cập nhật',
           tags: ['người dùng đề xuất'],

@@ -111,26 +111,26 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   const [formHours, setFormHours] = useState('07:00 - 22:00');
   const [formDesc, setFormDesc] = useState('');
   const [formImage, setFormImage] = useState(
-    'https://images.unsplash.com/photo-1544025162-d76694265947?w=600&auto=format&fit=crop&q=80'
+    'https://raw.githubusercontent.com/thanhvuvn/Travel/main/backend/public/images/dn01.jpg'
   );
   const [formTags, setFormTags] = useState('đặc sản, ẩm thực');
 
   const PRESET_IMAGES = [
     {
       label: '🍜 Ẩm thực',
-      url: 'https://images.unsplash.com/photo-1544025162-d76694265947?w=600&auto=format&fit=crop&q=80',
+      url: 'https://raw.githubusercontent.com/thanhvuvn/Travel/main/backend/public/images/dn01.jpg',
     },
     {
       label: '🏖️ Bãi biển',
-      url: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=600&auto=format&fit=crop&q=80',
+      url: 'https://raw.githubusercontent.com/thanhvuvn/Travel/main/backend/public/images/dn03.jpg',
     },
     {
       label: '🏮 Phố cổ',
-      url: 'https://images.unsplash.com/photo-1559592413-7cec4d0cae2b?w=600&auto=format&fit=crop&q=80',
+      url: 'https://raw.githubusercontent.com/thanhvuvn/Travel/main/backend/public/images/dn02.jpg',
     },
     {
       label: '☕ Cà phê',
-      url: 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?w=600&auto=format&fit=crop&q=80',
+      url: 'https://raw.githubusercontent.com/thanhvuvn/Travel/main/backend/public/images/dn08.jpg',
     },
   ];
 

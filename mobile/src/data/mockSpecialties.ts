@@ -35,7 +35,7 @@ export const MOCK_SPECIALTIES: SpecialtyDish[] = [
     tagline: 'Linh hồn ẩm thực đất Quảng',
     taglineEn: 'The culinary soul of Quang region',
     priceRange: '45.000đ - 65.000đ',
-    image: 'https://images.unsplash.com/photo-1544025162-d76694265947?w=600&auto=format&fit=crop&q=80',
+    image: 'https://raw.githubusercontent.com/thanhvuvn/Travel/main/backend/public/images/dn01.jpg',
     story:
       'Món ăn trứ danh của người Quảng Nam - Đà Nẵng. Sợi mì làm từ bột gạo xay mịn tráng mỏng, thoa lớp dầu phụng khử củ nén thơm lừng, chan nước nhưn đậm đà chỉ xâm xấp mặt mì.',
     storyEn:
@@ -56,7 +56,7 @@ export const MOCK_SPECIALTIES: SpecialtyDish[] = [
     tagline: 'Tinh hoa 300 năm thương cảng Hội An',
     taglineEn: '300-year heritage of Hoi An trading port',
     priceRange: '40.000đ - 55.000đ',
-    image: 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=600&auto=format&fit=crop&q=80',
+    image: 'https://raw.githubusercontent.com/thanhvuvn/Travel/main/backend/public/images/ha02.jpg',
     story:
       'Sợi mì cao lầu vàng ươm, dai giòn đặc trưng nhờ nhào bột với tro củi tràm Cù Lao Chàm và nước giếng cổ Bá Lễ. Ăn kèm thịt xá xíu rim ngũ vị và tóp mỡ/da heo chiên giòn.',
     storyEn:
@@ -77,7 +77,7 @@ export const MOCK_SPECIALTIES: SpecialtyDish[] = [
     tagline: 'Đặc sản cuốn chấm mắm nêm trứ danh',
     taglineEn: 'Signature rolls with fermented anchovy sauce',
     priceRange: '120.000đ - 160.000đ',
-    image: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=600&auto=format&fit=crop&q=80',
+    image: 'https://raw.githubusercontent.com/thanhvuvn/Travel/main/backend/public/images/dn05.jpg',
     story:
       'Thịt heo phần mông hoặc vai được luộc khéo để giữ nguyên hai lớp da ở hai đầu lát thịt, kết hợp cùng bánh tráng phơi sương Đại Lộc và lớp bánh ướt mềm mịn.',
     storyEn:
@@ -98,7 +98,7 @@ export const MOCK_SPECIALTIES: SpecialtyDish[] = [
     tagline: 'Bánh mì ngon nhất thế giới (Anthony Bourdain)',
     taglineEn: 'World-famous symphony in a sandwich',
     priceRange: '30.000đ - 45.000đ',
-    image: 'https://images.unsplash.com/photo-1509722747041-616f39b57569?w=600&auto=format&fit=crop&q=80',
+    image: 'https://raw.githubusercontent.com/thanhvuvn/Travel/main/backend/public/images/ha03.jpg',
     story:
       'Ổ bánh mì hai đầu nhọn nướng giòn rụm trên lò than, bên trong hòa quyện hơn 10 loại nhân: pate gan béo ngậy, chả lụa, thịt nướng, xá xíu và nước sốt gia truyền.',
     storyEn:

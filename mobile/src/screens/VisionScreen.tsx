@@ -70,7 +70,7 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
     }
   > = {
     miquang: {
-      url: 'https://images.unsplash.com/photo-1544025162-d76694265947?w=600&auto=format&fit=crop&q=80',
+      url: 'https://raw.githubusercontent.com/thanhvuvn/Travel/main/backend/public/images/dn01.jpg',
       title: isVietnamese ? MOCK_SPECIALTIES[0].name : MOCK_SPECIALTIES[0].nameEn,
       emoji: '🍜',
       shortLabel: isVietnamese ? 'Mì Quảng' : 'Mi Quang',
@@ -87,7 +87,7 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
       },
     },
     caolau: {
-      url: 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=600&auto=format&fit=crop&q=80',
+      url: 'https://raw.githubusercontent.com/thanhvuvn/Travel/main/backend/public/images/ha02.jpg',
       title: isVietnamese ? MOCK_SPECIALTIES[1].name : MOCK_SPECIALTIES[1].nameEn,
       emoji: '🥢',
       shortLabel: isVietnamese ? 'Cao Lầu' : 'Cao Lau',
@@ -104,7 +104,7 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
       },
     },
     banhtrangthitheo: {
-      url: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=600&auto=format&fit=crop&q=80',
+      url: 'https://raw.githubusercontent.com/thanhvuvn/Travel/main/backend/public/images/dn05.jpg',
       title: isVietnamese ? MOCK_SPECIALTIES[2].name : MOCK_SPECIALTIES[2].nameEn,
       emoji: '🌯',
       shortLabel: isVietnamese ? 'Bánh Tráng Thịt Heo' : 'Pork Rolls',
@@ -121,7 +121,7 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
       },
     },
     banhmiphuong: {
-      url: 'https://images.unsplash.com/photo-1509722747041-616f39b57569?w=600&auto=format&fit=crop&q=80',
+      url: 'https://raw.githubusercontent.com/thanhvuvn/Travel/main/backend/public/images/ha03.jpg',
       title: isVietnamese ? MOCK_SPECIALTIES[3].name : MOCK_SPECIALTIES[3].nameEn,
       emoji: '🥖',
       shortLabel: isVietnamese ? 'Bánh Mì Phượng' : 'Banh Mi Phuong',
@@ -138,7 +138,7 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
       },
     },
     caurong: {
-      url: 'https://images.unsplash.com/photo-1559592413-7cec4d0cae2b?w=600&auto=format&fit=crop&q=80',
+      url: 'https://raw.githubusercontent.com/thanhvuvn/Travel/main/backend/public/images/dn02.jpg',
       title: isVietnamese ? 'Cầu Rồng Đà Nẵng' : 'Dragon Bridge Da Nang',
       emoji: '🐉',
       shortLabel: isVietnamese ? 'Cầu Rồng' : 'Dragon Bridge',
