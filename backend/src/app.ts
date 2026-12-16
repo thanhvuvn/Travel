@@ -19,7 +19,7 @@ app.use(cors({ origin(origin, callback) {
   if (!origin || origins.includes(origin)) callback(null, true);
   else callback(new HttpError(403, 'Origin không được phép.'));
 } }));
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '20mb' }));
 
 // Health check
 app.get('/api/health', (_req, res) => {

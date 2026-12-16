@@ -173,30 +173,24 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
       );
       return;
     }
-    if (!plan) {
-      Alert.alert(
-        isVietnamese ? 'Chưa có lịch trình' : 'No itinerary yet',
-        isVietnamese
-          ? 'Hãy tạo lịch trình bằng AI trước rồi thêm địa điểm vào.'
-          : 'Generate an AI itinerary first before adding places.',
-        [
-          { text: isVietnamese ? 'Để sau' : 'Later', style: 'cancel' },
-          { text: isVietnamese ? 'Tạo lịch trình' : 'Create Itinerary', onPress: () => onGoPlanner?.() },
-        ]
-      );
-      return;
-    }
-    if (plan.days[0].items.some((it) => it.place_id === place.id)) {
+    if (plan && plan.days[0].items.some((it) => it.place_id === place.id)) {
       Alert.alert(
         isVietnamese ? 'Đã có trong lịch' : 'Already in itinerary',
         isVietnamese ? `${place.name} đã nằm trong Ngày 1.` : `${place.name} is already in Day 1.`
       );
       return;
     }
+    const createdNew = !plan;
     addPlaceToDay(0, place);
     Alert.alert(
       isVietnamese ? 'Đã thêm' : 'Added!',
-      isVietnamese ? `Đã thêm ${place.name} vào Ngày 1.` : `Added ${place.name} to Day 1.`,
+      createdNew
+        ? isVietnamese
+          ? `Đã tạo lịch trình mới và thêm ${place.name} vào Ngày 1.`
+          : `Created a new itinerary and added ${place.name} to Day 1.`
+        : isVietnamese
+        ? `Đã thêm ${place.name} vào Ngày 1.`
+        : `Added ${place.name} to Day 1.`,
       [
         { text: isVietnamese ? 'Ở lại' : 'Stay here', style: 'cancel' },
         { text: isVietnamese ? 'Xem lịch trình' : 'View Itinerary', onPress: () => onAddToItinerary?.() },
@@ -265,8 +259,8 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
         return;
       }
       const result = useCamera
-        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], allowsEditing: true, quality: 0.65, base64: true })
-        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, quality: 0.65, base64: true });
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], allowsEditing: true, quality: 0.45, base64: true })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, quality: 0.45, base64: true });
       if (result.canceled || !result.assets[0]?.base64) return;
       const asset = result.assets[0];
       setCustomImageUri(asset.uri);

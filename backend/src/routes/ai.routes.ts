@@ -548,8 +548,8 @@ router.post(
       mimeType = dataUriMatch[1];
       cleanBase64 = dataUriMatch[2];
     }
-    if (cleanBase64.length > 8 * 1024 * 1024) {
-      throw new HttpError(413, 'Ảnh quá lớn (tối đa 8MB).');
+    if (cleanBase64.length > 15 * 1024 * 1024) {
+      throw new HttpError(413, 'Ảnh quá lớn (tối đa 15MB).');
     }
 
     const activePlaces = await prisma.place.findMany({ where: { is_active: true } });
@@ -586,7 +586,8 @@ router.post(
           lang === 'vi'
             ? 'Bạn là chuyên gia ẩm thực và du lịch Đà Nẵng - Hội An (Vivu AI). Hãy viết toàn bộ nội dung trả về bằng TIẾNG VIỆT.'
             : 'You are a Da Nang - Hoi An culinary and travel expert (Vivu AI). Write all returned text fields in ENGLISH.',
-          'Identify the dish or landmark in the photo, write a concise description, cultural story, local dining/visiting tip, and pick the best matching place from this list:',
+          'Identify the dish or landmark shown in the photo (if the photo is captured from a screen or phone, ignore screen glare, moire, or browser UI and focus on the main food/landmark). Pay special attention to Central Vietnamese dishes such as Cao Lau (thick brownish chewy noodles, char siu pork slices, crispy square crackers, bean sprouts, dark sauce), Mi Quang (flat yellow/white noodles, shrimp/pork/frog, peanuts, sesame rice cracker), Banh Trang Cuon Thit Heo, Banh Mi Phuong, etc.',
+          'Write a concise description, cultural story, local dining/visiting tip, and pick the best matching place from this list:',
           JSON.stringify(placeHints),
           'Return strict JSON:',
           '{"title":"...","confidence":95,"description":"...","story":"...","howToEat":"...","matchedPlaceId":"...","keywords":["..."]}',

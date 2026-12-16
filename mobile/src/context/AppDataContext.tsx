@@ -417,21 +417,75 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         .map((it, i) => ({ ...it, time: TIME_SLOTS[i] ?? it.time })),
     }));
 
-  const addPlaceToDay = (dayIndex: number, place: Place) =>
-    updateDay(dayIndex, (d) => ({
-      ...d,
-      items: [
-        ...d.items,
-        {
+  const addPlaceToDay = (dayIndex: number, place: Place) => {
+    setPlan((prev) => {
+      if (!prev) {
+        const newItem: ItineraryItem = {
           id: `${place.id}-${Date.now()}`,
           place_id: place.id,
           place,
-          time: TIME_SLOTS[d.items.length] ?? '21:00 - 22:00',
+          time: TIME_SLOTS[0],
           note: place.description,
-          est_cost: place.avg_cost * (plan?.params.people ?? 1),
-        },
-      ],
-    }));
+          est_cost: place.avg_cost * 2,
+        };
+        const newDays: ItineraryDay[] = [{ day: 1, area: place.area, items: [newItem] }];
+        const nextPlan: PlanState = {
+          params: {
+            area: place.area,
+            days: 1,
+            people: 2,
+            interests: [place.category],
+            budget: Math.max(1000000, place.avg_cost * 4),
+          },
+          days: newDays,
+        };
+        if (user) {
+          const items = serializeItems(newDays);
+          saveItinerary({
+            title: place.area === 'danang' ? 'Lịch trình Đà Nẵng 1N' : 'Lịch trình Hội An 1N',
+            area: place.area,
+            days: 1,
+            people: 2,
+            budget: nextPlan.params.budget,
+            total_cost: items.reduce((sum, it) => sum + it.est_cost, 0),
+            items,
+          })
+            .then((saved: SavedItinerary) => {
+              setSavedItineraryId(saved.id);
+              setSavedItineraries((list) => [saved, ...list.filter((x) => x.id !== saved.id)]);
+            })
+            .catch(() => {});
+        }
+        return nextPlan;
+      }
+
+      const targetIdx = Math.min(Math.max(0, dayIndex), prev.days.length - 1);
+      const nextDays = prev.days.map((d, i) =>
+        i === targetIdx
+          ? {
+              ...d,
+              items: [
+                ...d.items,
+                {
+                  id: `${place.id}-${Date.now()}`,
+                  place_id: place.id,
+                  place,
+                  time: TIME_SLOTS[d.items.length] ?? '21:00 - 22:00',
+                  note: place.description,
+                  est_cost: place.avg_cost * prev.params.people,
+                },
+              ],
+            }
+          : d
+      );
+      if (savedItineraryId && user) {
+        const items = serializeItems(nextDays);
+        const totalCost = items.reduce((sum, it) => sum + it.est_cost, 0);
+        updateItinerary(savedItineraryId, { total_cost: totalCost, items }).catch(() => {});
+      }
+      return { ...prev, days: nextDays };
+    });
+  };
 
   const regenerateDay = (dayIndex: number) => {
     if (!plan) return;

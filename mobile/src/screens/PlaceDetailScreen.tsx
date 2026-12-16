@@ -142,14 +142,15 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
 
   const handleAddToPlan = () => {
     if (!plan) {
+      addPlaceToDay(0, place);
       Alert.alert(
-        isVietnamese ? 'Chưa có lịch trình' : 'No itinerary yet',
+        isVietnamese ? 'Đã thêm vào lịch trình' : 'Added to itinerary',
         isVietnamese
-          ? 'Hãy tạo lịch trình bằng AI trước rồi thêm địa điểm này vào.'
-          : 'Generate an AI itinerary first before adding this place.',
+          ? `Đã tự động tạo lịch trình Ngày 1 và thêm ${place.name}.`
+          : `Created a Day 1 itinerary and added ${place.name}.`,
         [
-          { text: isVietnamese ? 'Để sau' : 'Later', style: 'cancel' },
-          { text: isVietnamese ? 'Tạo lịch trình' : 'Create Itinerary', onPress: onGoPlanner },
+          { text: isVietnamese ? 'Ở lại' : 'Stay here', style: 'cancel' },
+          { text: isVietnamese ? 'Xem lịch trình' : 'View Itinerary', onPress: onGoItinerary },
         ]
       );
       return;
