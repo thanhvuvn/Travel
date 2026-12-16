@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -14,7 +16,29 @@ import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { FadeInView, PulseView, ScalePress } from '../components/AnimatedUI';
 import { Area, WeatherCondition } from '../types';
+import { DailyForecast, fetchDateRangeForecast } from '../services/weatherService';
 import { formatCurrency } from '../utils/format';
+
+function toIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function addDays(base: Date, delta: number): Date {
+  const next = new Date(base.getFullYear(), base.getMonth(), base.getDate() + delta);
+  return next;
+}
+
+function formatDisplayDate(d: Date): string {
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+}
+
+function formatShortIso(iso: string): string {
+  const parts = iso.split('-');
+  return parts.length === 3 ? `${parts[2]}/${parts[1]}` : iso;
+}
 import { MOCK_TRAVEL_EVENTS } from '../data/mockEvents';
 
 interface PlannerScreenProps {
@@ -29,17 +53,142 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
   const [errorKind, setErrorKind] = useState<null | 'error' | 'limit' | 'empty'>(null);
   const [area, setArea] = useState<Area | 'both'>('both');
   const [days, setDays] = useState<number>(2);
+  const [daysInput, setDaysInput] = useState<string>('2');
+  const [startDate, setStartDate] = useState<Date>(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  });
+  const [calendarTarget, setCalendarTarget] = useState<'start' | 'end' | null>(null);
+  const [calendarMonth, setCalendarMonth] = useState<Date>(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+  const [tripForecast, setTripForecast] = useState<DailyForecast[] | null>(null);
+  const [loadingForecast, setLoadingForecast] = useState<boolean>(false);
   const [people, setPeople] = useState<number>(2);
+  const [peopleInput, setPeopleInput] = useState<string>('2');
   const [interests, setInterests] = useState<string[]>([
     'food',
     'checkin',
     'culture',
   ]);
   const [budget, setBudget] = useState<number>(3000000);
+  const [budgetInput, setBudgetInput] = useState<string>('3000000');
+  const [budgetDropdownOpen, setBudgetDropdownOpen] = useState<boolean>(false);
+
+  const updateDays = (next: number) => {
+    const clamped = Math.min(7, Math.max(1, Math.round(next)));
+    setDays(clamped);
+    setDaysInput(String(clamped));
+  };
+
+  const handleDaysText = (raw: string) => {
+    const clean = raw.replace(/[^0-9]/g, '');
+    setDaysInput(clean);
+    const parsed = parseInt(clean, 10);
+    if (!Number.isNaN(parsed) && parsed >= 1) {
+      setDays(Math.min(7, parsed));
+    }
+  };
+
+  const updatePeople = (next: number) => {
+    const clamped = Math.min(50, Math.max(1, Math.round(next)));
+    setPeople(clamped);
+    setPeopleInput(String(clamped));
+  };
+
+  const handlePeopleText = (raw: string) => {
+    const clean = raw.replace(/[^0-9]/g, '');
+    setPeopleInput(clean);
+    const parsed = parseInt(clean, 10);
+    if (!Number.isNaN(parsed) && parsed >= 1) {
+      setPeople(Math.min(50, parsed));
+    }
+  };
+
+  const updateBudget = (next: number) => {
+    const clamped = Math.max(0, Math.round(next));
+    setBudget(clamped);
+    setBudgetInput(String(clamped));
+    setBudgetDropdownOpen(false);
+  };
+
+  const handleBudgetText = (raw: string) => {
+    const clean = raw.replace(/[^0-9]/g, '');
+    setBudgetInput(clean);
+    const parsed = parseInt(clean, 10);
+    setBudget(Number.isNaN(parsed) ? 0 : parsed);
+  };
   const [selectedEvent, setSelectedEvent] = useState<string>('none');
   const [selectedWeather, setSelectedWeather] = useState<WeatherCondition>(weatherCondition);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [loadingTextIndex, setLoadingTextIndex] = useState<number>(0);
+
+  const endDate = addDays(startDate, Math.max(0, days - 1));
+  const startIso = toIsoDate(startDate);
+  const endIso = toIsoDate(endDate);
+
+  const openCalendar = (target: 'start' | 'end') => {
+    const ref = target === 'start' ? startDate : endDate;
+    setCalendarMonth(new Date(ref.getFullYear(), ref.getMonth(), 1));
+    setCalendarTarget(target);
+  };
+
+  const handlePickCalendarDate = (picked: Date) => {
+    if (calendarTarget === 'start') {
+      setStartDate(picked);
+      setCalendarTarget(null);
+      return;
+    }
+    if (calendarTarget === 'end') {
+      const diffMs = picked.getTime() - startDate.getTime();
+      const diffDays = Math.round(diffMs / 86400000) + 1;
+      if (diffDays < 1) {
+        setStartDate(picked);
+        updateDays(1);
+      } else {
+        updateDays(diffDays);
+      }
+      setCalendarTarget(null);
+    }
+  };
+
+  const calendarCells = (() => {
+    const year = calendarMonth.getFullYear();
+    const month = calendarMonth.getMonth();
+    const firstDayOfWeek = (new Date(year, month, 1).getDay() + 6) % 7; // Mon = 0 .. Sun = 6
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cells: Array<Date | null> = [];
+    for (let i = 0; i < firstDayOfWeek; i++) cells.push(null);
+    for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(year, month, d));
+    while (cells.length % 7 !== 0) cells.push(null);
+    return cells;
+  })();
+
+  const todayMidnight = (() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  })();
+
+  useEffect(() => {
+    let mounted = true;
+    setLoadingForecast(true);
+    void fetchDateRangeForecast(area, startIso, endIso).then((list) => {
+      if (!mounted) return;
+      setLoadingForecast(false);
+      setTripForecast(list);
+      if (list && list.length > 0) {
+        const hasRain = list.some((d) => d.condition === 'rainy' || d.rainChance >= 60);
+        const sunnyCount = list.filter((d) => d.condition === 'sunny').length;
+        if (hasRain) setSelectedWeather('rainy');
+        else if (sunnyCount >= Math.ceil(list.length / 2)) setSelectedWeather('sunny');
+        else setSelectedWeather('cloudy');
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [area, startIso, endIso]);
 
   const interestOptions = [
     { key: 'food', label: isVietnamese ? 'Ẩm thực đặc sản' : 'Local Cuisine', icon: '🍜' },
@@ -49,7 +198,7 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
     { key: 'cafe', label: isVietnamese ? 'Cà phê view đẹp' : 'Scenic Cafes', icon: '☕' },
   ];
 
-  const budgetPresets = [1500000, 3000000, 5000000, 8000000];
+  const budgetPresets = [1000000, 1500000, 3000000, 5000000, 8000000, 10000000, 15000000];
 
   const loadingQuotes = isVietnamese
     ? [
@@ -229,72 +378,154 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
           <Text style={[styles.stepTitle, { color: theme.text }]}>
             {t('planner_step2')}
           </Text>
+          {/* CHỌN NGÀY ĐI & NGÀY VỀ (BẤM MỞ LỊCH THÁNG) */}
+          <View style={[styles.rowTwoCols, { marginBottom: 12 }]}>
+            <View style={styles.colHalf}>
+              <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>
+                {isVietnamese ? '📅 Ngày đi' : '📅 Start Date'}
+              </Text>
+              <TouchableOpacity
+                style={[styles.datePickerBtn, { backgroundColor: theme.bg, borderColor: theme.border }]}
+                onPress={() => openCalendar('start')}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="calendar-outline" size={16} color={theme.primary} />
+                <Text style={[styles.dateText, { color: theme.text }]} numberOfLines={1}>
+                  {formatDisplayDate(startDate)}
+                </Text>
+                <Ionicons name="chevron-down" size={14} color={theme.textSub} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.colHalf}>
+              <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>
+                {isVietnamese ? '🏁 Ngày về' : '🏁 End Date'}
+              </Text>
+              <TouchableOpacity
+                style={[styles.datePickerBtn, { backgroundColor: theme.bg, borderColor: theme.border }]}
+                onPress={() => openCalendar('end')}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="calendar-outline" size={16} color={theme.primary} />
+                <Text style={[styles.dateText, { color: theme.text }]} numberOfLines={1}>
+                  {formatDisplayDate(endDate)}
+                </Text>
+                <Ionicons name="chevron-down" size={14} color={theme.textSub} />
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* DỰ BÁO THỜI TIẾT THẬT THEO NGÀY CHUYẾN ĐI */}
+          <View style={[styles.forecastBox, { backgroundColor: theme.bg, borderColor: theme.border }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <Text style={{ fontSize: 11, fontWeight: '800', color: theme.text }}>
+                {isVietnamese ? '🌤️ Dự báo thời tiết chuyến đi' : '🌤️ Trip Weather Forecast'}
+              </Text>
+              <Text style={{ fontSize: 10, fontWeight: '700', color: theme.emerald }}>
+                {loadingForecast
+                  ? isVietnamese ? 'Đang tải...' : 'Loading...'
+                  : tripForecast
+                  ? 'Open-Meteo LIVE'
+                  : isVietnamese ? 'Ngoài 16 ngày' : 'Beyond 16 days'}
+              </Text>
+            </View>
+            {tripForecast && tripForecast.length > 0 ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                {tripForecast.map((f) => (
+                  <View
+                    key={f.date}
+                    style={[
+                      styles.forecastDayPill,
+                      {
+                        backgroundColor: theme.surface,
+                        borderColor: f.condition === 'rainy' ? theme.primaryLight : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: theme.text }}>
+                      {formatShortIso(f.date)}
+                    </Text>
+                    <Text style={{ fontSize: 16, marginVertical: 2 }}>
+                      {f.condition === 'sunny' ? '☀️' : f.condition === 'rainy' ? '🌧️' : '⛅'}
+                    </Text>
+                    <Text style={{ fontSize: 10, fontWeight: '700', color: theme.text }}>
+                      {f.tempMin}°–{f.tempMax}°C
+                    </Text>
+                    <Text style={{ fontSize: 9, color: f.rainChance >= 60 ? theme.primaryLight : theme.textSub }}>
+                      💧 {f.rainChance}%
+                    </Text>
+                  </View>
+                ))}
+              </ScrollView>
+            ) : !loadingForecast ? (
+              <Text style={{ fontSize: 10, color: theme.textMuted }}>
+                {isVietnamese
+                  ? 'Dự báo chi tiết hỗ trợ trong 16 ngày tới. Bạn vẫn có thể chọn ưu tiên thời tiết ở Bước 5.'
+                  : 'Detailed forecast covers the next 16 days. You can pick a weather preference in Step 5.'}
+              </Text>
+            ) : null}
+          </View>
+
           <View style={styles.rowTwoCols}>
             <View style={styles.colHalf}>
               <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>
-                {t('planner_days')}
+                {t('planner_days')} (1–7)
               </Text>
-              <View style={styles.counterWrap}>
-                {[1, 2, 3, 4].map((d) => {
-                  const isActive = days === d;
-                  return (
-                    <TouchableOpacity
-                      key={d}
-                      style={[
-                        styles.counterBtn,
-                        { backgroundColor: theme.bg, borderColor: theme.border },
-                        isActive && {
-                          backgroundColor: theme.primary,
-                          borderColor: theme.primary,
-                        },
-                      ]}
-                      onPress={() => setDays(d)}
-                    >
-                      <Text
-                        style={[
-                          styles.counterBtnText,
-                          { color: isActive ? '#fff' : theme.textMuted },
-                        ]}
-                      >
-                        {d}{isVietnamese ? 'N' : 'D'}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+              <View style={[styles.stepperBox, { backgroundColor: theme.bg, borderColor: theme.border }]}>
+                <TouchableOpacity
+                  style={[styles.stepperBtn, { borderRightColor: theme.border }]}
+                  onPress={() => updateDays(days - 1)}
+                  disabled={days <= 1}
+                >
+                  <Ionicons name="remove" size={16} color={days <= 1 ? theme.textSub : theme.primary} />
+                </TouchableOpacity>
+                <TextInput
+                  style={[styles.stepperInput, { color: theme.text }]}
+                  value={daysInput}
+                  onChangeText={handleDaysText}
+                  onBlur={() => setDaysInput(String(days))}
+                  keyboardType="number-pad"
+                  maxLength={2}
+                  textAlign="center"
+                />
+                <TouchableOpacity
+                  style={[styles.stepperBtn, { borderLeftColor: theme.border }]}
+                  onPress={() => updateDays(days + 1)}
+                  disabled={days >= 7}
+                >
+                  <Ionicons name="add" size={16} color={days >= 7 ? theme.textSub : theme.primary} />
+                </TouchableOpacity>
               </View>
             </View>
 
             <View style={styles.colHalf}>
               <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>
-                {t('planner_people')}
+                {t('planner_people')} (1–50)
               </Text>
-              <View style={styles.counterWrap}>
-                {[1, 2, 4, 6].map((p) => {
-                  const isActive = people === p;
-                  return (
-                    <TouchableOpacity
-                      key={p}
-                      style={[
-                        styles.counterBtn,
-                        { backgroundColor: theme.bg, borderColor: theme.border },
-                        isActive && {
-                          backgroundColor: theme.primary,
-                          borderColor: theme.primary,
-                        },
-                      ]}
-                      onPress={() => setPeople(p)}
-                    >
-                      <Text
-                        style={[
-                          styles.counterBtnText,
-                          { color: isActive ? '#fff' : theme.textMuted },
-                        ]}
-                      >
-                        {p === 1 ? 'Solo' : p === 2 ? (isVietnamese ? 'Đôi' : 'Pair') : isVietnamese ? `${p}ng` : `${p}p`}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+              <View style={[styles.stepperBox, { backgroundColor: theme.bg, borderColor: theme.border }]}>
+                <TouchableOpacity
+                  style={[styles.stepperBtn, { borderRightColor: theme.border }]}
+                  onPress={() => updatePeople(people - 1)}
+                  disabled={people <= 1}
+                >
+                  <Ionicons name="remove" size={16} color={people <= 1 ? theme.textSub : theme.primary} />
+                </TouchableOpacity>
+                <TextInput
+                  style={[styles.stepperInput, { color: theme.text }]}
+                  value={peopleInput}
+                  onChangeText={handlePeopleText}
+                  onBlur={() => setPeopleInput(String(people))}
+                  keyboardType="number-pad"
+                  maxLength={2}
+                  textAlign="center"
+                />
+                <TouchableOpacity
+                  style={[styles.stepperBtn, { borderLeftColor: theme.border }]}
+                  onPress={() => updatePeople(people + 1)}
+                  disabled={people >= 50}
+                >
+                  <Ionicons name="add" size={16} color={people >= 50 ? theme.textSub : theme.primary} />
+                </TouchableOpacity>
               </View>
             </View>
           </View>
@@ -362,39 +593,78 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
             </Text>
           </View>
 
-          <View style={[styles.budgetPresetsRow, { marginTop: 10 }]}>
-            {budgetPresets.map((val) => {
-              const isActive = budget === val;
-              return (
-                <TouchableOpacity
-                  key={val}
-                  style={[
-                    styles.presetBtn,
-                    { backgroundColor: theme.bg, borderColor: theme.border },
-                    isActive && {
-                      backgroundColor: theme.amberLight,
-                      borderColor: theme.amber,
-                    },
-                  ]}
-                  onPress={() => setBudget(val)}
-                >
-                  <Text
-                    style={[
-                      styles.presetBtnText,
-                      { color: isActive ? theme.amber : theme.textMuted },
-                      isActive && { fontWeight: '800' },
-                    ]}
-                  >
-                    {val >= 1000000
-                      ? isVietnamese
-                        ? `${val / 1000000} Triệu`
-                        : `${val / 1000000}M`
-                      : `${val / 1000}k`}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
+          <View style={[styles.budgetInputRow, { marginTop: 10 }]}>
+            <View style={[styles.budgetInputWrap, { backgroundColor: theme.bg, borderColor: theme.border }]}>
+              <Ionicons name="wallet-outline" size={16} color={theme.amber} />
+              <TextInput
+                style={[styles.budgetTextInput, { color: theme.text }]}
+                value={budgetInput}
+                onChangeText={handleBudgetText}
+                onBlur={() => setBudgetInput(String(budget))}
+                keyboardType="number-pad"
+                placeholder={isVietnamese ? 'Nhập số tiền (VNĐ)...' : 'Enter budget (VND)...'}
+                placeholderTextColor={theme.textSub}
+              />
+              <Text style={{ fontSize: 11, fontWeight: '700', color: theme.textSub }}>đ</Text>
+            </View>
+
+            <TouchableOpacity
+              style={[
+                styles.budgetDropdownBtn,
+                {
+                  backgroundColor: budgetDropdownOpen ? theme.amberLight : theme.bg,
+                  borderColor: budgetDropdownOpen ? theme.amber : theme.border,
+                },
+              ]}
+              onPress={() => setBudgetDropdownOpen((prev) => !prev)}
+              activeOpacity={0.8}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '700', color: budgetDropdownOpen ? theme.amber : theme.text }}>
+                {isVietnamese ? 'Mức gợi ý' : 'Presets'}
+              </Text>
+              <Ionicons
+                name={budgetDropdownOpen ? 'chevron-up' : 'chevron-down'}
+                size={15}
+                color={budgetDropdownOpen ? theme.amber : theme.textMuted}
+              />
+            </TouchableOpacity>
           </View>
+
+          {budgetDropdownOpen && (
+            <View style={[styles.budgetDropdownList, { backgroundColor: theme.bg, borderColor: theme.border }]}>
+              {budgetPresets.map((val, idx) => {
+                const isActive = budget === val;
+                return (
+                  <TouchableOpacity
+                    key={val}
+                    style={[
+                      styles.budgetDropdownItem,
+                      idx < budgetPresets.length - 1 && { borderBottomWidth: 1, borderBottomColor: theme.border },
+                      isActive && { backgroundColor: theme.amberLight },
+                    ]}
+                    onPress={() => updateBudget(val)}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: isActive ? '800' : '600',
+                        color: isActive ? theme.amber : theme.text,
+                      }}
+                    >
+                      {formatCurrency(val)}
+                    </Text>
+                    <Text style={{ fontSize: 10, color: theme.textMuted }}>
+                      {val <= 1500000
+                        ? isVietnamese ? 'Tiết kiệm' : 'Budget'
+                        : val <= 5000000
+                        ? isVietnamese ? 'Tiêu chuẩn' : 'Standard'
+                        : isVietnamese ? 'Thoải mái' : 'Comfort'}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
         </View>
 
         {/* STEP 5: SỰ KIỆN & THỜI TIẾT ƯU TIÊN */}
@@ -615,10 +885,118 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
           )}
 
           <Text style={[styles.disclaimerText, { color: theme.textSub }]}>
-            *AI chỉ chọn các địa điểm thật trong cơ sở dữ liệu Đà Nẵng & Hội An, đảm bảo tọa độ chính xác.
+            {isVietnamese
+              ? '*AI chỉ chọn các địa điểm thật trong cơ sở dữ liệu Đà Nẵng & Hội An, đảm bảo tọa độ chính xác.'
+              : '*AI only picks verified real places from the Da Nang & Hoi An database with accurate GPS coordinates.'}
           </Text>
         </FadeInView>
       </ScrollView>
+
+      {/* POPUP LỊCH CHỌN NGÀY ĐI / NGÀY VỀ */}
+      <Modal
+        visible={calendarTarget !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCalendarTarget(null)}
+      >
+        <View style={styles.calOverlay}>
+          <View style={[styles.calCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <View style={styles.calHeader}>
+              <Text style={[styles.calTitle, { color: theme.text }]}>
+                {calendarTarget === 'start'
+                  ? isVietnamese ? '📅 Chọn Ngày đi' : '📅 Pick Start Date'
+                  : isVietnamese ? '🏁 Chọn Ngày về (tối đa 7 ngày)' : '🏁 Pick End Date (max 7 days)'}
+              </Text>
+              <TouchableOpacity onPress={() => setCalendarTarget(null)} hitSlop={8}>
+                <Ionicons name="close" size={20} color={theme.textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.calMonthNav}>
+              <TouchableOpacity
+                style={[styles.calNavBtn, { backgroundColor: theme.bg, borderColor: theme.border }]}
+                onPress={() =>
+                  setCalendarMonth(
+                    new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1)
+                  )
+                }
+              >
+                <Ionicons name="chevron-back" size={18} color={theme.text} />
+              </TouchableOpacity>
+              <Text style={[styles.calMonthLabel, { color: theme.text }]}>
+                {isVietnamese
+                  ? `Tháng ${calendarMonth.getMonth() + 1} / ${calendarMonth.getFullYear()}`
+                  : `${calendarMonth.toLocaleString('en-US', { month: 'long' })} ${calendarMonth.getFullYear()}`}
+              </Text>
+              <TouchableOpacity
+                style={[styles.calNavBtn, { backgroundColor: theme.bg, borderColor: theme.border }]}
+                onPress={() =>
+                  setCalendarMonth(
+                    new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1)
+                  )
+                }
+              >
+                <Ionicons name="chevron-forward" size={18} color={theme.text} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.calWeekRow}>
+              {(isVietnamese ? ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] : ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']).map(
+                (w) => (
+                  <Text key={w} style={[styles.calWeekLabel, { color: theme.textSub }]}>
+                    {w}
+                  </Text>
+                )
+              )}
+            </View>
+
+            <View style={styles.calGrid}>
+              {calendarCells.map((cell, idx) => {
+                if (!cell) return <View key={`empty-${idx}`} style={styles.calCell} />;
+                const iso = toIsoDate(cell);
+                const isPast = cell < todayMidnight;
+                const isStart = iso === startIso;
+                const isEnd = iso === endIso;
+                const inRange = cell >= startDate && cell <= endDate;
+                return (
+                  <TouchableOpacity
+                    key={iso}
+                    disabled={isPast}
+                    onPress={() => handlePickCalendarDate(cell)}
+                    style={[
+                      styles.calCell,
+                      inRange && { backgroundColor: theme.blueLight },
+                      (isStart || isEnd) && { backgroundColor: theme.primary, borderRadius: 10 },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 13,
+                        fontWeight: isStart || isEnd ? '800' : '600',
+                        color: isPast
+                          ? theme.border
+                          : isStart || isEnd
+                          ? '#fff'
+                          : inRange
+                          ? theme.primary
+                          : theme.text,
+                      }}
+                    >
+                      {cell.getDate()}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <Text style={{ fontSize: 11, color: theme.textMuted, textAlign: 'center', marginTop: 10 }}>
+              {isVietnamese
+                ? `Đã chọn: ${formatDisplayDate(startDate)} → ${formatDisplayDate(endDate)} (${days} ngày)`
+                : `Selected: ${formatDisplayDate(startDate)} → ${formatDisplayDate(endDate)} (${days} days)`}
+            </Text>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -755,4 +1133,155 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   weatherOptionText: { fontSize: 10, fontWeight: '600' },
+  stepperBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 12,
+    height: 40,
+    overflow: 'hidden',
+  },
+  stepperBtn: {
+    width: 36,
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderLeftWidth: 0,
+    borderRightWidth: 0,
+  },
+  stepperInput: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '800',
+    paddingVertical: 0,
+  },
+  dateText: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  forecastBox: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 10,
+    marginBottom: 12,
+  },
+  forecastDayPill: {
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    minWidth: 68,
+  },
+  budgetInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  budgetInputWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 12,
+    height: 42,
+    paddingHorizontal: 10,
+    gap: 6,
+  },
+  budgetTextInput: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    paddingVertical: 0,
+  },
+  budgetDropdownBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: 12,
+    height: 42,
+    paddingHorizontal: 12,
+  },
+  budgetDropdownList: {
+    marginTop: 8,
+    borderWidth: 1,
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  budgetDropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  datePickerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderRadius: 12,
+    height: 40,
+    paddingHorizontal: 10,
+    gap: 6,
+  },
+  calOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.5)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  calCard: {
+    width: '100%',
+    maxWidth: 360,
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 16,
+  },
+  calHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  calTitle: { fontSize: 15, fontWeight: '800' },
+  calMonthNav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  calNavBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calMonthLabel: { fontSize: 14, fontWeight: '800' },
+  calWeekRow: {
+    flexDirection: 'row',
+    marginBottom: 6,
+  },
+  calWeekLabel: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  calGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  calCell: {
+    width: '14.2857%',
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

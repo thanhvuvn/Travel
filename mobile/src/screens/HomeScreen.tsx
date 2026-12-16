@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Image,
   Modal,
@@ -17,7 +17,8 @@ import { useLanguage } from '../context/LanguageContext';
 import { usePlaces } from '../context/PlacesContext';
 import { useTheme } from '../context/ThemeContext';
 import { FadeInView, ScalePress } from '../components/AnimatedUI';
-import { Area, Category, Place, WeatherCondition } from '../types';
+import { Area, Category, Place, WeatherCondition, WeatherInfo } from '../types';
+import { fetchWeatherAtCoords } from '../services/weatherService';
 import { Alert } from '../utils/dialog';
 import { calculateHaversineDistance, formatDistance, useUserLocation } from '../utils/distance';
 import { formatCurrency } from '../utils/format';
@@ -45,7 +46,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     isFavorite,
     toggleFavorite,
     weatherCondition,
-    setWeatherCondition,
     liveWeather,
     isLiveWeather,
     refreshWeather,
@@ -61,17 +61,45 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [selectedDish, setSelectedDish] = useState<SpecialtyDish | null>(null);
+  const { coords: userCoords, isLiveGps, refreshLocation } = useUserLocation();
+  const [gpsWeather, setGpsWeather] = useState<WeatherInfo | null>(null);
+
+  const activeWeatherArea: Area = selectedArea === 'hoian' ? 'hoian' : 'danang';
+
+  useEffect(() => {
+    if (!isLiveGps) return;
+    let mounted = true;
+    void fetchWeatherAtCoords(userCoords.lat, userCoords.lng, activeWeatherArea).then((info) => {
+      if (mounted && info) {
+        setGpsWeather(info);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [isLiveGps, userCoords.lat, userCoords.lng, activeWeatherArea]);
+
   const refreshing = isLoading;
   const handleRefresh = () => {
     void refreshPlaces();
     void refreshWeather();
+    refreshLocation();
+    if (isLiveGps) {
+      void fetchWeatherAtCoords(userCoords.lat, userCoords.lng, activeWeatherArea).then((info) => {
+        if (info) {
+          setGpsWeather(info);
+        }
+      });
+    }
   };
 
-  const activeWeatherArea: Area = selectedArea === 'hoian' ? 'hoian' : 'danang';
-  const currentWeather =
-    isLiveWeather && liveWeather
-      ? liveWeather[activeWeatherArea]
-      : MOCK_WEATHER_DATA[activeWeatherArea][weatherCondition];
+  const usingGpsWeather = isLiveGps && Boolean(gpsWeather);
+  const currentWeather = usingGpsWeather && gpsWeather
+    ? gpsWeather
+    : isLiveWeather && liveWeather
+    ? liveWeather[activeWeatherArea]
+    : MOCK_WEATHER_DATA[activeWeatherArea][weatherCondition];
+  const displayCondition = currentWeather.condition;
 
   const handleSuggest = () => {
     if (!user) {
@@ -123,8 +151,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       place.name.toLowerCase().includes(q) || place.tags.some((t) => t.toLowerCase().includes(q));
     return matchArea && matchCategory && matchSearch;
   });
-
-  const { coords: userCoords, isLiveGps, refreshLocation } = useUserLocation();
 
   const nearbyPlaces = places
     .filter((p) => p.is_active)
@@ -232,7 +258,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <View style={styles.weatherHeader}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
               <Text style={{ fontSize: 24 }}>
-                {weatherCondition === 'sunny' ? '☀️' : weatherCondition === 'rainy' ? '🌧️' : '⛅'}
+                {displayCondition === 'sunny' ? '☀️' : displayCondition === 'rainy' ? '🌧️' : '⛅'}
               </Text>
               <View>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -244,40 +270,44 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   </Text>
                 </View>
                 <Text style={{ fontSize: 10, color: theme.textSub }}>
-                  {activeWeatherArea === 'danang'
+                  {usingGpsWeather
+                    ? isVietnamese ? '📍 Vị trí GPS của bạn' : '📍 Your GPS Location'
+                    : activeWeatherArea === 'danang'
                     ? isVietnamese ? 'Đà Nẵng' : 'Da Nang'
                     : isVietnamese ? 'Hội An' : 'Hoi An'}{' '}
                   • {isVietnamese ? 'Độ ẩm' : 'Humidity'} {currentWeather.humidity}% •{' '}
                   {isVietnamese ? 'Mưa' : 'Rain'} {currentWeather.rain_chance}%
-                  {isLiveWeather ? ' • LIVE' : ''}
                 </Text>
               </View>
             </View>
 
-            {/* Bộ chọn giả lập thời tiết cho Demo */}
-            <View style={styles.weatherSwitcher}>
-              {(
-                [
-                  { cond: 'sunny' as const, icon: '☀️' },
-                  { cond: 'rainy' as const, icon: '🌧️' },
-                  { cond: 'cloudy' as const, icon: '⛅' },
-                ] as const
-              ).map((w) => {
-                const active = weatherCondition === w.cond;
-                return (
-                  <TouchableOpacity
-                    key={w.cond}
-                    style={[
-                      styles.weatherSwitchBtn,
-                      active && { backgroundColor: theme.primary },
-                    ]}
-                    onPress={() => setWeatherCondition(w.cond)}
-                  >
-                    <Text style={{ fontSize: 11 }}>{w.icon}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+            {/* Nút cập nhật thời tiết thực */}
+            <TouchableOpacity
+              style={[
+                styles.weatherLiveBadge,
+                {
+                  backgroundColor: usingGpsWeather || isLiveWeather ? theme.emeraldLight : theme.bg,
+                  borderColor: usingGpsWeather || isLiveWeather ? theme.emerald : theme.border,
+                },
+              ]}
+              onPress={handleRefresh}
+              activeOpacity={0.8}
+            >
+              <Ionicons
+                name="refresh"
+                size={12}
+                color={usingGpsWeather || isLiveWeather ? theme.emerald : theme.textMuted}
+              />
+              <Text
+                style={{
+                  fontSize: 10,
+                  fontWeight: '800',
+                  color: usingGpsWeather || isLiveWeather ? theme.emerald : theme.textMuted,
+                }}
+              >
+                {usingGpsWeather || isLiveWeather ? 'LIVE' : isVietnamese ? 'Cập nhật' : 'Refresh'}
+              </Text>
+            </TouchableOpacity>
           </View>
 
           {/* Lời khuyên thích ứng thời tiết */}
@@ -945,8 +975,15 @@ const styles = StyleSheet.create({
   weatherHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   weatherTempText: { fontSize: 16, fontWeight: '800' },
   weatherLabelText: { fontSize: 11, fontWeight: '700' },
-  weatherSwitcher: { flexDirection: 'row', backgroundColor: 'rgba(0,0,0,0.06)', borderRadius: 12, padding: 2, gap: 2 },
-  weatherSwitchBtn: { paddingHorizontal: 6, paddingVertical: 4, borderRadius: 10 },
+  weatherLiveBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
   weatherTipBox: { flexDirection: 'row', alignItems: 'flex-start', padding: 8, borderRadius: 10, marginTop: 8, gap: 6 },
   weatherTipText: { fontSize: 11, lineHeight: 16, flex: 1 },
   eventCard: { width: 220, padding: 12, borderRadius: 16, borderWidth: 1 },
