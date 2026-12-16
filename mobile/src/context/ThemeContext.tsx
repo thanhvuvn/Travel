@@ -9,14 +9,14 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
-  isDark: true,
-  theme: darkColors,
+  isDark: false,
+  theme: lightColors,
   toggleTheme: () => {},
   setDarkMode: () => {},
 });
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [isDark, setIsDark] = useState<boolean>(true);
+  const [isDark, setIsDark] = useState<boolean>(false);
 
   const toggleTheme = () => setIsDark((prev) => !prev);
   const setDarkMode = (dark: boolean) => setIsDark(dark);

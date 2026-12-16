@@ -336,7 +336,6 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
       {error && <TouchableOpacity onPress={() => { void refreshPlaces(); }}><Text style={{ color: theme.text, padding: 8 }}>{error} Nhấn để thử lại.</Text></TouchableOpacity>}
       {!isLoading && !error && activeTab === 'places' && filteredPlaces.length === 0 && <Text style={{ color: theme.text }}>Không có địa điểm phù hợp.</Text>}
       {!isLoading && !error && activeTab === 'users' && users.length === 0 && <Text style={{ color: theme.text }}>Chưa có tài khoản.</Text>}
-      {activeTab === 'reviews' || activeTab === 'overview' ? <Text style={{ color: theme.textMuted, padding: 8 }}>Các mục cộng đồng/thống kê còn dùng fallback demo của nhóm khi API chưa có dữ liệu.</Text> : null}
 
       {/* HEADER QUẢN TRỊ */}
       <View
@@ -346,7 +345,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
         ]}
       >
         <View style={styles.headerTop}>
-          <View style={{ flex: 1 }}>
+          <View>
             <View style={[styles.adminPill, { backgroundColor: theme.roseLight }]}>
               <Ionicons name="shield-checkmark" size={12} color={theme.rose} />
               <Text style={[styles.adminPillText, { color: theme.rose }]}>
@@ -361,7 +360,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
             </Text>
           </View>
 
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <View style={styles.headerActionsRow}>
             {activeTab === 'places' && (
               <TouchableOpacity
                 style={[styles.addBtn, { backgroundColor: theme.primary }]}
@@ -1782,10 +1781,14 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   headerTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    gap: 10,
     marginBottom: 12,
+  },
+  headerActionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
   },
   adminPill: {
     flexDirection: 'row',
@@ -1880,8 +1883,9 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, fontSize: 11 },
   filterPillsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 6,
   },
   pillsGroup: {
     flexDirection: 'row',

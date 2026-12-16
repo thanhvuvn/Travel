@@ -34,7 +34,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const { isVietnamese, setLanguage, t } = useLanguage();
   const { user, role, openAuthModal, logout } = useAuth();
   const { places } = usePlaces();
-  const { favorites, toggleFavorite, sim, setSim } = useAppData();
+  const { favorites, toggleFavorite } = useAppData();
 
   const favoritePlaces = places.filter((p) => favorites.includes(p.id));
 
@@ -233,6 +233,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </Text>
             </View>
           </View>
+
+          {onShowOnboarding && (
+            <TouchableOpacity
+              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, marginTop: 10, borderRadius: 10, borderWidth: 1, borderColor: theme.border, backgroundColor: theme.bg }}
+              onPress={onShowOnboarding}
+            >
+              <Ionicons name="play-circle-outline" size={16} color={theme.primaryLight} />
+              <Text style={{ fontSize: 12, fontWeight: '700', color: theme.primaryLight }}>
+                {t('profile_replay_onboarding')}
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* ĐỊA ĐIỂM YÊU THÍCH */}
@@ -301,41 +313,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
         {/* CẨM NANG BỎ TÚI & HOTLINE DU LỊCH */}
         <SurvivalKitSection />
-
-        {/* MÔ PHỎNG TRẠNG THÁI (DEMO) */}
-        <View style={[styles.sectionCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('profile_demo_title')}</Text>
-          <Text style={[styles.sectionDesc, { color: theme.textSub }]}>
-            {t('profile_demo_sub')}
-          </Text>
-          {([
-            { key: 'aiError', label: isVietnamese ? 'AI lập lịch bị lỗi' : 'Simulate AI planner error', icon: 'cloud-offline-outline' },
-            { key: 'gpsDenied', label: isVietnamese ? 'Từ chối quyền GPS' : 'Simulate GPS denied', icon: 'location-outline' },
-            { key: 'cameraDenied', label: isVietnamese ? 'Từ chối quyền Camera' : 'Simulate Camera denied', icon: 'videocam-off-outline' },
-          ] as const).map((row) => (
-            <View key={row.key} style={[styles.settingRow, { borderBottomColor: theme.border }]}>
-              <View style={styles.settingInfo}>
-                <Ionicons name={row.icon} size={18} color={theme.text} />
-                <Text style={[styles.settingLabel, { color: theme.text }]}>{row.label}</Text>
-              </View>
-              <Switch
-                value={sim[row.key]}
-                onValueChange={(v) => setSim({ [row.key]: v })}
-                trackColor={{ false: '#CBD5E1', true: theme.rose }}
-                thumbColor="#FFFFFF"
-              />
-            </View>
-          ))}
-          <TouchableOpacity
-            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, marginTop: 8, borderRadius: 10, borderWidth: 1, borderColor: theme.border, backgroundColor: theme.bg }}
-            onPress={onShowOnboarding}
-          >
-            <Ionicons name="play-circle-outline" size={16} color={theme.primaryLight} />
-            <Text style={{ fontSize: 12, fontWeight: '700', color: theme.primaryLight }}>
-              {t('profile_replay_onboarding')}
-            </Text>
-          </TouchableOpacity>
-        </View>
 
         {/* PERMISSIONS PREVIEW */}
         <View
