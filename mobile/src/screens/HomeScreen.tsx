@@ -26,6 +26,7 @@ import { MOCK_TRAVEL_EVENTS } from '../data/mockEvents';
 import { MOCK_SPECIALTIES, SpecialtyDish } from '../data/mockSpecialties';
 import { MOCK_WEATHER_DATA, LOCAL_TIMING_TIPS } from '../data/mockWeather';
 import { SuggestPlaceModal } from './SuggestPlaceModal';
+import { PlacesMap } from '../components/PlacesMap';
 
 interface HomeScreenProps {
   onNavigateToPlanner: () => void;
@@ -175,6 +176,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           />
         }
       >
+        <PlacesMap places={places} />
         {isLoading && (
           <Text style={{ color: theme.text, padding: 12 }}>
             {isVietnamese ? 'Đang tải địa điểm...' : 'Loading places...'}

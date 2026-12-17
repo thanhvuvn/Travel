@@ -460,6 +460,7 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
 
       const targetIdx = Math.min(Math.max(0, dayIndex), prev.days.length - 1);
+      if (prev.days[targetIdx]?.items.some(item => item.place_id === place.id)) return prev;
       const nextDays = prev.days.map((d, i) =>
         i === targetIdx
           ? {

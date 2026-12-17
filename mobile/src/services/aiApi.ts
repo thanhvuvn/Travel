@@ -1,6 +1,22 @@
 import { apiRequest } from './api';
 import { Area, ItineraryDay, Place, WeatherCondition } from '../types';
 
+export interface ChatHistoryEntry { role: 'user' | 'assistant'; content: string }
+export interface AiChatResponse {
+  source: 'gemini' | 'unavailable' | 'empty';
+  reply: { vi: string; en: string };
+  places: Place[];
+  weather: {
+    source: 'open-meteo'; fetchedAt: string;
+    locations: { area: string; time: string; temperatureC: number; weatherCode: number; precipitationMm: number }[];
+  } | null;
+}
+export function sendAiChat(message: string, history: ChatHistoryEntry[], lang: 'vi' | 'en') {
+  return apiRequest<AiChatResponse>('/ai/chat', {
+    method: 'POST', body: JSON.stringify({ message, history, lang }), timeoutMs: 40000,
+  });
+}
+
 export interface AiPlanParams {
   area: Area | 'both';
   days: number;

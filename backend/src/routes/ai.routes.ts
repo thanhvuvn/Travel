@@ -4,6 +4,7 @@ import { Place } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { jwtSecret } from '../lib/auth';
 import { asyncRoute, HttpError } from '../lib/http';
+import { ChatGenerationOptions, createChatHandler } from '../lib/chat';
 
 const router = Router();
 
@@ -46,7 +47,7 @@ function optionalUserId(req: Request): string | null {
 
 async function recordAiLog(
   userId: string | null,
-  endpoint: 'plan' | 'vision',
+  endpoint: 'plan' | 'vision' | 'chat',
   isSuccess: boolean,
   responseMs: number,
   tokensEst: number
@@ -200,7 +201,7 @@ function buildFallbackDays(input: PlanInput, activePlaces: Place[]) {
   return resultDays;
 }
 
-async function callGemini(parts: unknown[]): Promise<{ text: string; tokensEst: number }> {
+async function callGemini(parts: unknown[], options?: ChatGenerationOptions): Promise<{ text: string; tokensEst: number }> {
   const cfg = getGeminiConfig();
   if (!cfg.enabled) throw new Error('MISSING_GEMINI_CONFIG');
 
@@ -218,7 +219,8 @@ async function callGemini(parts: unknown[]): Promise<{ text: string; tokensEst: 
         },
         body: JSON.stringify({
           contents: [{ parts }],
-          generationConfig: { temperature: 0.4, responseMimeType: 'application/json' },
+          ...(options ? { systemInstruction: { parts: [{ text: options.systemInstruction }] } } : {}),
+          generationConfig: { temperature: 0.4, responseMimeType: 'application/json', ...(options ? { responseJsonSchema: options.responseJsonSchema } : {}) },
         }),
       });
       if (!response.ok) {
@@ -243,7 +245,7 @@ async function callGemini(parts: unknown[]): Promise<{ text: string; tokensEst: 
         'Content-Type': 'application/json',
         'x-gemini-proxy-token': cfg.proxyToken,
       },
-      body: JSON.stringify({ parts }),
+      body: JSON.stringify({ parts, ...options }),
     });
     if (!response.ok) {
       throw new Error(`GEMINI_PROXY_HTTP_${response.status}`);
@@ -267,6 +269,13 @@ function parseJsonSafe<T>(text: string): T {
   const cleaned = text.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
   return JSON.parse(cleaned) as T;
 }
+
+router.post('/chat', asyncRoute(createChatHandler({
+  getPlaces: () => prisma.place.findMany({ where: { is_active: true }, orderBy: { id: 'asc' } }),
+  generate: callGemini,
+  userId: optionalUserId,
+  log: (userId, success, ms, tokens) => recordAiLog(userId, 'chat', success, ms, tokens),
+})));
 
 /**
  * POST /api/ai/plan

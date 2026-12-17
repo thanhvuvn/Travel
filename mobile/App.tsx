@@ -11,6 +11,7 @@ import { LanguageProvider } from './src/context/LanguageContext';
 import { PlacesProvider } from './src/context/PlacesContext';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import { BottomNav } from './src/components/BottomNav';
+import { TravelChat } from './src/components/TravelChat';
 import { FadeInView } from './src/components/AnimatedUI';
 import { AdminScreen } from './src/screens/AdminScreen';
 import { AuthModal } from './src/screens/AuthModal';
@@ -27,7 +28,7 @@ const ONBOARDING_KEY = 'vivu_onboarded_v1';
 
 function MainApp() {
   const { isDark, theme } = useTheme();
-  const { role, logout } = useAuth();
+  const { role, user, logout } = useAuth();
 
   const [currentTab, setCurrentTab] = useState<MainTab>('home');
   const [detailPlace, setDetailPlace] = useState<Place | null>(null);
@@ -129,6 +130,7 @@ function MainApp() {
             <BottomNav currentTab={currentTab} onSelectTab={goTab} />
           </>
         )}
+        <TravelChat key={user?.id ?? 'guest'} launcherVisible={currentTab === 'home' && !detailPlace} onOpenPlace={setDetailPlace} onOpenItinerary={() => goTab('itinerary')} />
       </>
     );
   };

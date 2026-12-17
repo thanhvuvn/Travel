@@ -19,6 +19,7 @@ import { usePlaces } from '../context/PlacesContext';
 import { useTheme } from '../context/ThemeContext';
 import { AccordionBox, FadeInView, ScalePress } from '../components/AnimatedUI';
 import { ItineraryItem, Place } from '../types';
+import { PlacesMap } from '../components/PlacesMap';
 import { Alert } from '../utils/dialog';
 import { formatCurrency, formatShortMoney } from '../utils/format';
 import {
@@ -330,6 +331,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
 
       {/* TIMELINE */}
       <ScrollView contentContainerStyle={styles.timelineScroll} showsVerticalScrollIndicator={false}>
+        <PlacesMap route places={day.items.map(item => places.find(p => p.id === item.place_id) ?? item.place).filter((p): p is Place => !!p)} />
         {/* Công cụ chỉnh sửa ngày */}
         <View style={styles.toolRow}>
           <TouchableOpacity

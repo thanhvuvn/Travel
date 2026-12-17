@@ -1,4 +1,4 @@
-const MODEL = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
+const MODEL = Deno.env.get('GEMINI_MODEL') || 'gemini-3.5-flash-lite';
 const MAX_BODY_CHARS = 9_500_000;
 
 interface GeminiPart {
@@ -35,14 +35,14 @@ Deno.serve(async (request) => {
   const rawBody = await request.text();
   if (rawBody.length > MAX_BODY_CHARS) return json({ error: 'Request body too large' }, 413);
 
-  let body: { parts?: unknown };
+  let body: { parts?: unknown; systemInstruction?: unknown; responseJsonSchema?: unknown };
   try {
     body = JSON.parse(rawBody);
   } catch {
     return json({ error: 'Invalid JSON body' }, 400);
   }
 
-  if (!Array.isArray(body.parts) || body.parts.length === 0 || body.parts.length > 20) {
+  if (!body || !Array.isArray(body.parts) || body.parts.length === 0 || body.parts.length > 20) {
     return json({ error: 'parts must be a non-empty array with at most 20 items' }, 400);
   }
 
@@ -60,19 +60,26 @@ Deno.serve(async (request) => {
     );
   });
   if (!hasOnlySupportedParts) return json({ error: 'Unsupported Gemini part' }, 400);
+  if (body.systemInstruction !== undefined && (typeof body.systemInstruction !== 'string' || body.systemInstruction.length > 12000)) {
+    return json({ error: 'Invalid system instruction' }, 400);
+  }
+  if (body.responseJsonSchema !== undefined && (!body.responseJsonSchema || typeof body.responseJsonSchema !== 'object' || Array.isArray(body.responseJsonSchema))) {
+    return json({ error: 'Invalid response schema' }, 400);
+  }
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 24_000);
   try {
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent`,
       {
         method: 'POST',
         signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({
           contents: [{ parts }],
-          generationConfig: { temperature: 0.4, responseMimeType: 'application/json' },
+          ...(body.systemInstruction ? { systemInstruction: { parts: [{ text: body.systemInstruction }] } } : {}),
+          generationConfig: { temperature: 0.4, responseMimeType: 'application/json', ...(body.responseJsonSchema ? { responseJsonSchema: body.responseJsonSchema } : {}) },
         }),
       }
     );

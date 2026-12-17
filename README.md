@@ -2,6 +2,8 @@
 
 Ứng dụng đa nền tảng hỗ trợ lập lịch trình, khám phá điểm đến và nhận diện món ăn đặc sản tại **Đà Nẵng & Hội An** với sự đồng hành của Trí tuệ Nhân tạo (AI).
 
+Giai đoạn 1: [Chatbot Vivu AI, bản đồ và hướng dẫn cấu hình/kiểm thử](docs/PHASE-1-VIVU-AI.md).
+
 ---
 
 ## 📖 1. Giới Thiệu Ứng Dụng

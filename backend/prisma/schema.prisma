@@ -149,7 +149,7 @@ model ItineraryItem {
 model AiLog {
   id          String   @id @default(cuid())
   user_id     String?
-  endpoint    String   // "plan" | "vision"
+  endpoint    String   // "plan" | "vision" | "chat"
   is_success  Boolean  @default(true)
   response_ms Int      @default(1800)
   tokens_est  Int      @default(350)
