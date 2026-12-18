@@ -188,6 +188,7 @@ model PlaceSuggestion {
   area       Area
   category   String
   note       String       @default("")
+  image      String?
   lat        Float?
   lng        Float?
   status     ReviewStatus @default(pending)

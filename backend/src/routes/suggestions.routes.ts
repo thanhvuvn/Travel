@@ -4,12 +4,33 @@ import { prisma } from '../lib/prisma';
 
 const router = Router();
 
+const DEFAULT_SUGGESTION_IMAGE =
+  'https://raw.githubusercontent.com/thanhvuvn/Travel/main/backend/public/images/dn07.jpg';
+
+const MAX_SUGGESTION_IMAGE_LENGTH = 3_500_000;
+
+const sanitizeSuggestionImage = (raw: unknown): string | null | 'invalid' => {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw !== 'string') return 'invalid';
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > MAX_SUGGESTION_IMAGE_LENGTH) return 'invalid';
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^https?:\/\/\S+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return 'invalid';
+};
+
 const formatSuggestion = (s: {
   id: string;
   name: string;
   area: Area;
   category: string;
   note: string;
+  image: string | null;
   lat: number | null;
   lng: number | null;
   user_name: string;
@@ -21,6 +42,7 @@ const formatSuggestion = (s: {
   area: s.area,
   category: s.category,
   note: s.note,
+  image: s.image ?? null,
   lat: s.lat,
   lng: s.lng,
   user_name: s.user_name,
@@ -47,10 +69,19 @@ router.get('/', async (req, res) => {
 /** POST /api/suggestions */
 router.post('/', async (req, res) => {
   try {
-    const { user_id, user_name, name, area, category, note, lat, lng } = req.body ?? {};
+    const { user_id, user_name, name, area, category, note, image, lat, lng } = req.body ?? {};
 
     if (!name?.trim() || !['danang', 'hoian'].includes(area) || !category) {
       res.status(400).json({ success: false, message: 'Thiếu tên quán, khu vực (danang/hoian) hoặc danh mục.' });
+      return;
+    }
+
+    const cleanImage = sanitizeSuggestionImage(image);
+    if (cleanImage === 'invalid') {
+      res.status(400).json({
+        success: false,
+        message: 'Ảnh đính kèm không hợp lệ hoặc vượt quá dung lượng cho phép (tối đa ~2.5MB).',
+      });
       return;
     }
 
@@ -62,6 +93,7 @@ router.post('/', async (req, res) => {
         area: area as Area,
         category: String(category),
         note: String(note || '').trim(),
+        image: cleanImage,
         lat: typeof lat === 'number' ? lat : null,
         lng: typeof lng === 'number' ? lng : null,
         status: 'pending',
@@ -105,7 +137,7 @@ router.patch('/:id/approve', async (req, res) => {
           lat: suggestion.lat ?? center.lat,
           lng: suggestion.lng ?? center.lng,
           description: suggestion.note || 'Địa điểm do người dùng đề xuất, đang chờ Admin bổ sung thông tin.',
-          image: 'https://raw.githubusercontent.com/thanhvuvn/Travel/main/backend/public/images/dn07.jpg',
+          image: suggestion.image || DEFAULT_SUGGESTION_IMAGE,
           avg_cost: 0,
           open_hours: 'Chưa cập nhật',
           tags: ['người dùng đề xuất'],
