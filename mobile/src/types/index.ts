@@ -107,6 +107,7 @@ export interface PlaceSuggestion {
   area: Area;
   category: Category;
   note: string;
+  image?: string | null;
   lat: number | null;
   lng: number | null;
   user_name: string;

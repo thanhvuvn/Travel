@@ -49,6 +49,7 @@ export const communityApi = {
     area: Area;
     category: Category;
     note: string;
+    image?: string | null;
     lat: number | null;
     lng: number | null;
   }) => request<PlaceSuggestion>('/suggestions', { method: 'POST', body: JSON.stringify(payload) }),

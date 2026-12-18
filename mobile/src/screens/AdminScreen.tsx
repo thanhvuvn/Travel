@@ -1168,6 +1168,43 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                         </Text>
                       )}
 
+                      {s.image ? (
+                        <View
+                          style={{
+                            borderRadius: 10,
+                            overflow: 'hidden',
+                            borderWidth: 1,
+                            borderColor: theme.border,
+                            backgroundColor: theme.bg,
+                          }}
+                        >
+                          <Image
+                            source={{ uri: s.image }}
+                            style={{ width: '100%', height: 150 }}
+                            resizeMode="cover"
+                          />
+                          <View
+                            style={{
+                              position: 'absolute',
+                              top: 6,
+                              left: 6,
+                              backgroundColor: 'rgba(15,23,42,0.75)',
+                              paddingHorizontal: 8,
+                              paddingVertical: 3,
+                              borderRadius: 6,
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 4,
+                            }}
+                          >
+                            <Ionicons name="camera" size={11} color="#fff" />
+                            <Text style={{ color: '#fff', fontSize: 10, fontWeight: '700' }}>
+                              Ảnh thật người dùng gửi
+                            </Text>
+                          </View>
+                        </View>
+                      ) : null}
+
                       <View
                         style={{
                           backgroundColor: theme.bg,

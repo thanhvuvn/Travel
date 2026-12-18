@@ -20,6 +20,7 @@ export interface NewSuggestion {
   area: Area;
   category: Category;
   note: string;
+  image?: string | null;
   lat: number | null;
   lng: number | null;
 }
