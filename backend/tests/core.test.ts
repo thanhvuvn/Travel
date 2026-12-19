@@ -6,6 +6,7 @@ import bcrypt from 'bcryptjs';
 import app from '../src/app';
 import { prisma } from '../src/lib/prisma';
 import { signToken } from '../src/lib/auth';
+import { SEED_PLACES } from '../src/data/seedPlaces';
 
 // HTTP contract tests with a deliberately isolated in-memory Prisma double.
 // They never read .env or connect to a database. Real PostgreSQL integration is separate.
@@ -99,7 +100,7 @@ test('core HTTP contracts, authentication and authorization', async t => {
       await call('/users/user/lock', 'PATCH', { is_locked: false }, admin);
       assert.equal((await call('/auth/me', 'GET', undefined, user)).status, 200);
     });
-    await t.test('reset seed requires admin and local DB, restores 16 rows without removing custom data', async () => {
+    await t.test(`reset seed requires admin and local DB, restores ${SEED_PLACES.length} rows without removing custom data`, async () => {
       const previous = { DATABASE_URL: process.env.DATABASE_URL, DIRECT_URL: process.env.DIRECT_URL, NODE_ENV: process.env.NODE_ENV };
       let upserts = 0;
       patch(prisma.place, 'upsert', async ({ where, update, create }: any) => {
@@ -130,7 +131,7 @@ test('core HTTP contracts, authentication and authorization', async t => {
         const usersBefore = JSON.stringify(users);
         const reset = await call('/places/reset-seed', 'POST', undefined, admin);
         assert.equal(reset.status, 200);
-        assert.equal(reset.body.data.restored_count, 16);
+        assert.equal(reset.body.data.restored_count, SEED_PLACES.length);
         assert.equal(places.find(p => p.id === 'dn01').is_active, true);
         assert.notEqual(places.find(p => p.id === 'dn01').name, 'Changed demo');
         assert.equal(places.find(p => p.id === 'dn01').rating, 3.2);
