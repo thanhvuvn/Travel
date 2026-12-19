@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Image,
   Linking,
@@ -8,6 +8,7 @@ import {
   Share,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -57,6 +58,15 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
   const [activeDayIndex, setActiveDayIndex] = useState(0);
   const [addOpen, setAddOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [splitPeople, setSplitPeople] = useState<number>(plan?.params.people ?? 2);
+  const [extraCostInput, setExtraCostInput] = useState('');
+
+  useEffect(() => {
+    if (plan?.params.people) {
+      setSplitPeople(Math.max(1, plan.params.people));
+    }
+  }, [plan?.params.people]);
 
   // ---------- TRẠNG THÁI RỖNG ----------
   if (!plan) {
@@ -175,16 +185,24 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
   // Kiểm tra cảnh báo lịch trình bất hợp lý (Tính năng 4)
   const warnings = inspectSchedule(day, totalCost, budget, isVietnamese);
   const hasHoursConflict = warnings.some((w) => w.type === 'hours');
-  const perPersonCost = Math.round(totalCost / Math.max(1, plan.params.people));
-  const shareUrl = `https://vivuai.vn/plan/DN-HA-${plan.params.days}N${plan.params.people}P`;
+  const parsedExtraCost = Math.max(0, parseInt(extraCostInput.replace(/[^\d]/g, ''), 10) || 0);
+  const grandTotalCost = totalCost + parsedExtraCost;
+  const activeSplitPeople = Math.max(1, splitPeople);
+  const perPersonCost = Math.ceil(grandTotalCost / activeSplitPeople);
+  const shareUrl = `https://vivuai.vn/plan/DN-HA-${plan.params.days}N${activeSplitPeople}P`;
 
   // Tạo nội dung chia sẻ lịch trình (Tính năng 5)
   const buildShareText = (): string => {
     const lines: string[] = [
-      `🌴 LỊCH TRÌNH DU LỊCH ĐÀ NẴNG - HỘI AN (${plan.params.days} NGÀY • ${plan.params.people} NGƯỜI)`,
-      `💰 Tổng dự trù: ${formatCurrency(totalCost)} / Ngân sách ${formatCurrency(budget)} (~${formatCurrency(perPersonCost)}/người)`,
-      `----------------------------------------`,
+      `🌴 LỊCH TRÌNH DU LỊCH ĐÀ NẴNG - HỘI AN (${plan.params.days} NGÀY • ${activeSplitPeople} NGƯỜI)`,
+      `💰 Chi phí lịch trình: ${formatCurrency(totalCost)} / Ngân sách ${formatCurrency(budget)}`,
     ];
+    if (parsedExtraCost > 0) {
+      lines.push(`🏨 Chi phí chung phát sinh (khách sạn, thuê xe...): ${formatCurrency(parsedExtraCost)}`);
+      lines.push(`🧾 Tổng chi phí nhóm: ${formatCurrency(grandTotalCost)}`);
+    }
+    lines.push(`👥 Chia đều (${activeSplitPeople} người): ~${formatCurrency(perPersonCost)}/người`);
+    lines.push(`----------------------------------------`);
     plan.days.forEach((d) => {
       const dCost = d.items.reduce((s, it) => s + it.est_cost, 0);
       lines.push(
@@ -198,6 +216,49 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
     });
     lines.push(`\n🔗 Xem bản đồ & lịch trình trên Vivu AI: ${shareUrl}`);
     return lines.join('\n');
+  };
+
+  const handleCopySplitSummary = async () => {
+    const lines = [
+      isVietnamese
+        ? `💸 BẢNG CHIA TIỀN CHUYẾN ĐI ĐÀ NẴNG - HỘI AN (${plan.params.days} ngày)`
+        : `💸 GROUP EXPENSE SPLIT — DA NANG - HOI AN (${plan.params.days} days)`,
+      isVietnamese
+        ? `• Chi phí lịch trình: ${formatCurrency(totalCost)}`
+        : `• Itinerary cost: ${formatCurrency(totalCost)}`,
+      ...(parsedExtraCost > 0
+        ? [
+            isVietnamese
+              ? `• Chi phí phát sinh (khách sạn, thuê xe...): ${formatCurrency(parsedExtraCost)}`
+              : `• Extra group costs (hotel, motorbike...): ${formatCurrency(parsedExtraCost)}`,
+          ]
+        : []),
+      isVietnamese
+        ? `• Tổng cộng: ${formatCurrency(grandTotalCost)}`
+        : `• Grand total: ${formatCurrency(grandTotalCost)}`,
+      isVietnamese
+        ? `• Số người chia: ${activeSplitPeople} người`
+        : `• Split between: ${activeSplitPeople} people`,
+      isVietnamese
+        ? `👉 MỖI NGƯỜI CẦN GÓP: ${formatCurrency(perPersonCost)}`
+        : `👉 EACH PERSON PAYS: ${formatCurrency(perPersonCost)}`,
+    ].join('\n');
+
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(lines);
+        Alert.alert(
+          isVietnamese ? 'Đã sao chép!' : 'Copied!',
+          isVietnamese
+            ? 'Bảng chia tiền đã được sao chép vào Clipboard để gửi vào nhóm Zalo / Messenger.'
+            : 'Expense split summary copied to clipboard.'
+        );
+        return;
+      }
+      await Share.share({ message: lines });
+    } catch {
+      Alert.alert(isVietnamese ? 'Bảng chia tiền' : 'Split summary', lines);
+    }
   };
 
   const handleNativeShare = async () => {
@@ -246,20 +307,32 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
       {/* NGÂN SÁCH */}
       <View style={[styles.budgetBar, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
         <View style={styles.budgetTop}>
-          <View>
+          <View style={{ flex: 1, paddingRight: 8 }}>
             <Text style={[styles.budgetLabel, { color: theme.textSub }]}>
-              {t('itin_total_cost')} • {plan.params.days} {t('itin_days')} • {plan.params.people} {t('itin_people')} (~{formatShortMoney(perPersonCost)}{t('itin_per_person')})
+              {t('itin_total_cost')} • {plan.params.days} {t('itin_days')} • {activeSplitPeople} {t('itin_people')} (~{formatShortMoney(perPersonCost)}{t('itin_per_person')})
             </Text>
             <Text style={[styles.budgetValue, { color: over ? theme.rose : theme.text }]}>
-              {formatShortMoney(totalCost)}{' '}
+              {formatShortMoney(grandTotalCost)}{' '}
               <Text style={[styles.budgetOf, { color: theme.textMuted }]}>/ {formatShortMoney(budget)}</Text>
             </Text>
           </View>
-          <View style={[styles.statusPill, { backgroundColor: over ? theme.roseLight : theme.emeraldLight }]}>
-            <Ionicons name={over ? 'warning' : 'checkmark-circle'} size={13} color={over ? theme.rose : theme.emerald} />
-            <Text style={[styles.statusPillText, { color: over ? theme.rose : theme.emerald }]}>
-              {over ? `${t('itin_over')} ${formatShortMoney(totalCost - budget)}` : `${t('itin_left')} ${formatShortMoney(budget - totalCost)}`}
-            </Text>
+          <View style={{ alignItems: 'flex-end', gap: 6 }}>
+            <View style={[styles.statusPill, { backgroundColor: over ? theme.roseLight : theme.emeraldLight }]}>
+              <Ionicons name={over ? 'warning' : 'checkmark-circle'} size={13} color={over ? theme.rose : theme.emerald} />
+              <Text style={[styles.statusPillText, { color: over ? theme.rose : theme.emerald }]}>
+                {over ? `${t('itin_over')} ${formatShortMoney(totalCost - budget)}` : `${t('itin_left')} ${formatShortMoney(budget - totalCost)}`}
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={[styles.splitTriggerBtn, { backgroundColor: theme.blueLight, borderColor: theme.primaryLight }]}
+              onPress={() => setSplitOpen(true)}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="calculator-outline" size={12} color={theme.primary} />
+              <Text style={{ fontSize: 10, fontWeight: '700', color: theme.primary }}>
+                {isVietnamese ? 'Chia tiền nhóm' : 'Split Bill'}
+              </Text>
+            </TouchableOpacity>
           </View>
         </View>
         <View style={[styles.progressTrack, { backgroundColor: theme.border }]}>
@@ -723,6 +796,184 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
         </View>
       </Modal>
 
+      {/* MODAL CHIA TIỀN NHÓM THEO ĐẦU NGƯỜI */}
+      <Modal visible={splitOpen} transparent animationType="slide" onRequestClose={() => setSplitOpen(false)}>
+        <View style={styles.overlay}>
+          <View style={[styles.sheet, { backgroundColor: theme.surface, maxHeight: '88%' }]}>
+            <View style={[styles.sheetHeader, { borderBottomColor: theme.border }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Ionicons name="calculator" size={18} color={theme.primary} />
+                <Text style={[styles.sheetTitle, { color: theme.text }]}>
+                  {isVietnamese ? 'Chia tiền ước tính theo đầu người' : 'Group Cost Splitter'}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setSplitOpen(false)}>
+                <Ionicons name="close" size={22} color={theme.textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
+              {/* Tổng kết nổi bật mỗi người */}
+              <View
+                style={[
+                  styles.splitHighlightBox,
+                  { backgroundColor: theme.emeraldLight, borderColor: theme.emerald },
+                ]}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '700', color: theme.emerald }}>
+                  {isVietnamese ? 'MỖI NGƯỜI CẦN GÓP (ƯỚC TÍNH)' : 'ESTIMATED PER PERSON'}
+                </Text>
+                <Text style={{ fontSize: 26, fontWeight: '900', color: theme.emerald, marginTop: 2 }}>
+                  {formatCurrency(perPersonCost)}
+                </Text>
+                <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 4 }}>
+                  {isVietnamese
+                    ? `Tổng ${formatCurrency(grandTotalCost)} chia đều cho ${activeSplitPeople} người`
+                    : `Total ${formatCurrency(grandTotalCost)} split evenly across ${activeSplitPeople} people`}
+                </Text>
+              </View>
+
+              {/* Điều chỉnh số người chia */}
+              <View style={[styles.splitRowCard, { backgroundColor: theme.bg, borderColor: theme.border }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: theme.text }}>
+                    {isVietnamese ? 'Số người trong nhóm' : 'Number of people'}
+                  </Text>
+                  <Text style={{ fontSize: 11, color: theme.textSub }}>
+                    {isVietnamese ? 'Tăng/giảm linh hoạt không ảnh hưởng lịch trình' : 'Adjust freely without changing your itinerary'}
+                  </Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <TouchableOpacity
+                    style={[styles.stepperCircle, { backgroundColor: theme.surface, borderColor: theme.border }]}
+                    onPress={() => setSplitPeople((p) => Math.max(1, p - 1))}
+                  >
+                    <Ionicons name="remove" size={16} color={theme.text} />
+                  </TouchableOpacity>
+                  <Text style={{ fontSize: 16, fontWeight: '800', color: theme.text, minWidth: 26, textAlign: 'center' }}>
+                    {activeSplitPeople}
+                  </Text>
+                  <TouchableOpacity
+                    style={[styles.stepperCircle, { backgroundColor: theme.primary, borderColor: theme.primary }]}
+                    onPress={() => setSplitPeople((p) => Math.min(50, p + 1))}
+                  >
+                    <Ionicons name="add" size={16} color="#fff" />
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {/* Chi phí chung phát sinh */}
+              <View style={[styles.splitRowCard, { backgroundColor: theme.bg, borderColor: theme.border, flexDirection: 'column', alignItems: 'stretch', gap: 8 }]}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: theme.text }}>
+                    {isVietnamese ? 'Chi phí chung phát sinh (VNĐ)' : 'Extra shared expenses (VND)'}
+                  </Text>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: theme.primary }}>
+                    +{formatShortMoney(parsedExtraCost)}
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 11, color: theme.textSub }}>
+                  {isVietnamese
+                    ? 'Cộng thêm tiền khách sạn, thuê xe máy, xăng xe, taxi chung của nhóm.'
+                    : 'Add shared hotel, motorbike rental, fuel, or taxi costs.'}
+                </Text>
+                <TextInput
+                  style={[
+                    styles.splitInput,
+                    { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text },
+                  ]}
+                  value={extraCostInput}
+                  onChangeText={setExtraCostInput}
+                  keyboardType="numeric"
+                  placeholder={isVietnamese ? 'VD: 1500000' : 'e.g. 1500000'}
+                  placeholderTextColor={theme.textSub}
+                />
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  {[
+                    { label: '0đ', val: '' },
+                    { label: '+500k', val: '500000' },
+                    { label: '+1tr', val: '1000000' },
+                    { label: '+2tr', val: '2000000' },
+                    { label: '+3tr', val: '3000000' },
+                  ].map((preset) => (
+                    <TouchableOpacity
+                      key={preset.label}
+                      style={[
+                        styles.presetChip,
+                        {
+                          backgroundColor: extraCostInput === preset.val ? theme.primary : theme.surface,
+                          borderColor: extraCostInput === preset.val ? theme.primary : theme.border,
+                        },
+                      ]}
+                      onPress={() => setExtraCostInput(preset.val)}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '700',
+                          color: extraCostInput === preset.val ? '#fff' : theme.textMuted,
+                        }}
+                      >
+                        {preset.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              {/* Chi tiết từng ngày */}
+              <View style={[styles.splitRowCard, { backgroundColor: theme.bg, borderColor: theme.border, flexDirection: 'column', alignItems: 'stretch', gap: 6 }]}>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: theme.text }}>
+                  {isVietnamese ? 'Chi tiết phân bổ chi phí' : 'Cost breakdown'}
+                </Text>
+                {plan.days.map((d) => {
+                  const dCost = d.items.reduce((s, it) => s + it.est_cost, 0);
+                  const dPerPerson = Math.ceil(dCost / activeSplitPeople);
+                  return (
+                    <View key={d.day} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text style={{ fontSize: 12, color: theme.textMuted }}>
+                        {t('itin_day_prefix')} {d.day} ({d.area === 'danang' ? (isVietnamese ? 'Đà Nẵng' : 'Da Nang') : isVietnamese ? 'Hội An' : 'Hoi An'})
+                      </Text>
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: theme.text }}>
+                        {formatShortMoney(dCost)}{' '}
+                        <Text style={{ fontSize: 11, color: theme.emerald }}>
+                          (~{formatShortMoney(dPerPerson)}/ng)
+                        </Text>
+                      </Text>
+                    </View>
+                  );
+                })}
+                {parsedExtraCost > 0 && (
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Text style={{ fontSize: 12, color: theme.textMuted }}>
+                      {isVietnamese ? 'Chi phí phát sinh chung' : 'Extra shared costs'}
+                    </Text>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: theme.text }}>
+                      {formatShortMoney(parsedExtraCost)}{' '}
+                      <Text style={{ fontSize: 11, color: theme.emerald }}>
+                        (~{formatShortMoney(Math.ceil(parsedExtraCost / activeSplitPeople))}/ng)
+                      </Text>
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              <TouchableOpacity
+                style={[styles.shareActionBtn, { backgroundColor: theme.primary }]}
+                onPress={handleCopySplitSummary}
+              >
+                <Ionicons name="copy-outline" size={16} color="#fff" />
+                <Text style={styles.shareActionPrimaryText}>
+                  {isVietnamese
+                    ? 'Sao chép bảng chia tiền (Gửi Zalo / Messenger)'
+                    : 'Copy Expense Split Summary'}
+                </Text>
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
       {/* TÍNH NĂNG 5: MODAL CHIA SẺ LỊCH TRÌNH (TRAVEL PASS CARD) */}
       <Modal visible={shareOpen} transparent animationType="fade" onRequestClose={() => setShareOpen(false)}>
         <View style={styles.overlay}>
@@ -765,7 +1016,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                       {isVietnamese ? 'Số người' : 'Travelers'}
                     </Text>
                     <Text style={[styles.shareStatVal, { color: theme.text }]}>
-                      {plan.params.people} {isVietnamese ? 'khách' : 'guests'}
+                      {activeSplitPeople} {isVietnamese ? 'khách' : 'guests'}
                     </Text>
                   </View>
                   <View style={styles.shareStatItem}>
@@ -773,7 +1024,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                       {isVietnamese ? 'Tổng chi phí' : 'Total cost'}
                     </Text>
                     <Text style={[styles.shareStatVal, { color: theme.emerald }]}>
-                      {formatShortMoney(totalCost)}
+                      {formatShortMoney(grandTotalCost)}
                     </Text>
                   </View>
                   <View style={styles.shareStatItem}>
@@ -1131,5 +1382,51 @@ const styles = StyleSheet.create({
   shareSecondaryText: {
     fontSize: 11,
     fontWeight: '700',
+  },
+  splitTriggerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  splitHighlightBox: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 16,
+    alignItems: 'center',
+  },
+  splitRowCard: {
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  stepperCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  splitInput: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    height: 40,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  presetChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
   },
 });
