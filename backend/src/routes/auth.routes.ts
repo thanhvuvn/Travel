@@ -230,7 +230,7 @@ router.get('/google/bridge/go', async (req, res) => {
 
 router.get('/google/bridge', (req, res) => {
   const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
-  const hostIp = req.hostname && req.hostname !== 'localhost' ? req.hostname : '192.168.1.11';
+  const hostIp = req.hostname && req.hostname !== 'localhost' ? req.hostname : '192.168.1.5';
   if (code) {
     res.redirect(302, `exp://${hostIp}:8081/--/auth/callback?code=${encodeURIComponent(code)}`);
     return;
