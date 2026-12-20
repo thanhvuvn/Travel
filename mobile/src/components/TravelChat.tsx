@@ -124,7 +124,7 @@ export function TravelChat({ launcherVisible, onOpenPlace, onOpenItinerary }: Pr
 }
 
 const styles = StyleSheet.create({
-  launcher: { position: 'absolute', right: 18, bottom: 88, borderRadius: 28, paddingHorizontal: 18, height: 52, flexDirection: 'row', alignItems: 'center', gap: 8, elevation: 6, boxShadow: '0 5px 18px rgba(37,99,235,0.28)' },
+  launcher: { position: 'absolute', right: 18, bottom: 92, borderRadius: 28, paddingHorizontal: 18, height: 52, flexDirection: 'row', alignItems: 'center', gap: 8, elevation: 6, boxShadow: '0 5px 18px rgba(37,99,235,0.28)' },
   whiteBold: { color: '#fff', fontWeight: '700', fontSize: 13 },
   backdrop: { flex: 1, backgroundColor: 'rgba(2,6,23,0.45)', alignItems: 'center' },
   keyboard: { flex: 1, width: '100%', maxWidth: 520, justifyContent: 'flex-end' },

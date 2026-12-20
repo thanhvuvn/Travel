@@ -7,10 +7,10 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { AppDataProvider } from './src/context/AppDataContext';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
-import { LanguageProvider } from './src/context/LanguageContext';
+import { LanguageProvider, useLanguage } from './src/context/LanguageContext';
 import { PlacesProvider } from './src/context/PlacesContext';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
-import { BottomNav } from './src/components/BottomNav';
+import { PearlBar, PearlQuickAction } from './src/components/PearlBar';
 import { TravelChat } from './src/components/TravelChat';
 import { FadeInView } from './src/components/AnimatedUI';
 import { AdminScreen } from './src/screens/AdminScreen';
@@ -21,18 +21,22 @@ import { Onboarding } from './src/screens/Onboarding';
 import { PlaceDetailScreen } from './src/screens/PlaceDetailScreen';
 import { PlannerScreen } from './src/screens/PlannerScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
+import { SuggestPlaceModal } from './src/screens/SuggestPlaceModal';
 import { VisionScreen } from './src/screens/VisionScreen';
 import { MainTab, Place } from './src/types';
+import { Alert } from './src/utils/dialog';
 
 const ONBOARDING_KEY = 'vivu_onboarded_v1';
 
 function MainApp() {
   const { isDark, theme } = useTheme();
-  const { role, user, logout } = useAuth();
+  const { isVietnamese } = useLanguage();
+  const { role, user, logout, openAuthModal } = useAuth();
 
   const [currentTab, setCurrentTab] = useState<MainTab>('home');
   const [detailPlace, setDetailPlace] = useState<Place | null>(null);
   const [adminPreviewCustomerApp, setAdminPreviewCustomerApp] = useState(false);
+  const [quickSuggestOpen, setQuickSuggestOpen] = useState(false);
 
   // null = đang đọc bộ nhớ, true = hiện onboarding, false = bỏ qua
   const [showOnboarding, setShowOnboarding] = useState<boolean | null>(null);
@@ -54,6 +58,30 @@ function MainApp() {
   const goTab = (tab: MainTab) => {
     setDetailPlace(null);
     setCurrentTab(tab);
+  };
+
+  const handlePearlQuickAction = (action: PearlQuickAction) => {
+    if (action === 'photo') {
+      goTab('vision');
+      return;
+    }
+    if (action === 'link') {
+      goTab('planner');
+      return;
+    }
+    // action === 'note': Đề xuất địa điểm mới (ảnh thật + GPS)
+    if (!user) {
+      Alert.alert(
+        isVietnamese ? 'Cần đăng nhập' : 'Sign in required',
+        isVietnamese ? 'Đăng nhập để đề xuất địa điểm mới.' : 'Please sign in to suggest a new place.',
+        [
+          { text: isVietnamese ? 'Để sau' : 'Later', style: 'cancel' },
+          { text: isVietnamese ? 'Đăng nhập' : 'Sign In', onPress: () => openAuthModal('login') },
+        ]
+      );
+      return;
+    }
+    setQuickSuggestOpen(true);
   };
 
   const renderBody = () => {
@@ -103,7 +131,7 @@ function MainApp() {
               triggerKey={`tab-${currentTab}`}
               duration={240}
               slideOffset={10}
-              style={styles.contentContainer}
+              style={[styles.contentContainer, styles.floatingBarInset]}
             >
               {currentTab === 'home' && (
                 <HomeScreen
@@ -127,9 +155,14 @@ function MainApp() {
                 />
               )}
             </FadeInView>
-            <BottomNav currentTab={currentTab} onSelectTab={goTab} />
+            <PearlBar
+              currentTab={currentTab}
+              onSelectTab={goTab}
+              onQuickAction={handlePearlQuickAction}
+            />
           </>
         )}
+        <SuggestPlaceModal visible={quickSuggestOpen} onClose={() => setQuickSuggestOpen(false)} />
         <TravelChat key={user?.id ?? 'guest'} launcherVisible={currentTab === 'home' && !detailPlace} onOpenPlace={setDetailPlace} onOpenItinerary={() => goTab('itinerary')} />
       </>
     );
@@ -177,6 +210,7 @@ const styles = StyleSheet.create({
   outerContainer: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   safeArea: { flex: 1, width: '100%' },
   contentContainer: { flex: 1 },
+  floatingBarInset: { paddingBottom: 76 },
   adminBanner: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 6 },
   adminBannerInfo: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   adminBannerText: { color: '#fff', fontSize: 10, fontWeight: '700' },
