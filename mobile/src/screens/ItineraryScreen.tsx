@@ -21,6 +21,7 @@ import { useTheme } from '../context/ThemeContext';
 import { AccordionBox, FadeInView, ScalePress } from '../components/AnimatedUI';
 import { ItineraryItem, Place } from '../types';
 import { PlacesMap } from '../components/PlacesMap';
+import { CarbonPrintModal } from '../components/CarbonPrintModal';
 import { Alert } from '../utils/dialog';
 import { formatCurrency, formatShortMoney } from '../utils/format';
 import {
@@ -59,6 +60,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
   const [addOpen, setAddOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [splitOpen, setSplitOpen] = useState(false);
+  const [carbonOpen, setCarbonOpen] = useState(false);
   const [splitPeople, setSplitPeople] = useState<number>(plan?.params.people ?? 2);
   const [extraCostInput, setExtraCostInput] = useState('');
 
@@ -408,11 +410,19 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
         {/* Công cụ chỉnh sửa ngày */}
         <View style={styles.toolRow}>
           <TouchableOpacity
-            style={[styles.toolBtn, { backgroundColor: theme.blueLight, borderColor: theme.primaryLight }]}
+            style={[
+              styles.toolBtn,
+              {
+                backgroundColor: theme.primary,
+                borderColor: '#1D4ED8',
+                borderBottomWidth: 3,
+              },
+            ]}
             onPress={() => setAddOpen(true)}
+            activeOpacity={0.85}
           >
-            <Ionicons name="add-circle-outline" size={15} color={theme.primaryLight} />
-            <Text style={[styles.toolBtnText, { color: theme.primaryLight }]}>{t('itin_add_place')}</Text>
+            <Ionicons name="add-circle" size={15} color="#fff" />
+            <Text style={[styles.toolBtnText, { color: '#fff' }]}>{t('itin_add_place')}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.toolBtn, { backgroundColor: theme.amberLight, borderColor: theme.amber }]}
@@ -420,6 +430,23 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
           >
             <Ionicons name="refresh" size={15} color={theme.amber} />
             <Text style={[styles.toolBtnText, { color: theme.amber }]}>{t('itin_regen_day')}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.toolBtn,
+              {
+                backgroundColor: theme.isDark ? '#1E293B' : '#10101D',
+                borderColor: '#353549',
+                borderBottomWidth: 3,
+              },
+            ]}
+            onPress={() => setCarbonOpen(true)}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="receipt-outline" size={14} color="#93C5FD" />
+            <Text style={[styles.toolBtnText, { color: '#F8FAFC' }]}>
+              {isVietnamese ? 'In phiếu' : 'Receipt'}
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -795,6 +822,17 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
           </View>
         </View>
       </Modal>
+
+      <CarbonPrintModal
+        visible={carbonOpen}
+        day={day}
+        dayCost={dayCost}
+        grandTotalCost={grandTotalCost}
+        splitPeople={activeSplitPeople}
+        perPersonCost={perPersonCost}
+        onAddPlace={() => setAddOpen(true)}
+        onClose={() => setCarbonOpen(false)}
+      />
 
       {/* MODAL CHIA TIỀN NHÓM THEO ĐẦU NGƯỜI */}
       <Modal visible={splitOpen} transparent animationType="slide" onRequestClose={() => setSplitOpen(false)}>
