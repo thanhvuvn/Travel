@@ -20,6 +20,8 @@ import { communityApi } from '../services/communityApi';
 import { Area, Category, Place } from '../types';
 import { Alert } from '../utils/dialog';
 import { formatCurrency } from '../utils/format';
+import { GingerAdminTabs } from '../components/GingerAdminTabs';
+import { PulseDayPoint, PulseReportChart } from '../components/PulseReportChart';
 
 type AdminTab = 'places' | 'users' | 'reviews' | 'overview';
 
@@ -60,7 +62,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   const totalModeration = pendingReviews.length + pendingSuggestions.length + openReports.length;
 
   const [moderationTab, setModerationTab] = useState<'reviews' | 'suggestions' | 'reports'>('reviews');
-  const DEFAULT_WEEK = [
+  const DEFAULT_WEEK: PulseDayPoint[] = [
     { d: 'T2', v: 0 },
     { d: 'T3', v: 0 },
     { d: 'T4', v: 0 },
@@ -69,8 +71,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     { d: 'T7', v: 0 },
     { d: 'CN', v: 0 },
   ];
-  const [WEEK, setWeek] = useState(DEFAULT_WEEK);
-  const weekMax = Math.max(1, ...WEEK.map((w) => w.v));
+  const [WEEK, setWeek] = useState<PulseDayPoint[]>(DEFAULT_WEEK);
   const hotPlaces = [...places].sort((a, b) => b.review_count - a.review_count).slice(0, 5);
   const hotMax = Math.max(1, ...hotPlaces.map((p) => p.review_count));
 
@@ -85,7 +86,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     let mounted = true;
     communityApi.getAdminStats().then((res) => {
       if (!mounted || !res?.success || !res.data) return;
-      setWeek(res.data.weeklyCalls.map((item) => ({ d: item.d, v: item.v })));
+      setWeek(res.data.weeklyCalls.map((item) => ({ date: item.date, d: item.d, v: item.v })));
     });
     return () => {
       mounted = false;
@@ -407,45 +408,12 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
           </View>
         </View>
 
-        {/* ADMIN SUB-TABS */}
-        <View style={[styles.subTabsWrap, { backgroundColor: theme.bg }]}>
-          {[
-            { key: 'places' as const, label: 'Địa điểm', icon: 'location' },
-            { key: 'users' as const, label: 'Người dùng', icon: 'people' },
-            {
-              key: 'reviews' as const,
-              label: totalModeration ? `Duyệt (${totalModeration})` : 'Duyệt',
-              icon: 'shield-checkmark',
-            },
-            { key: 'overview' as const, label: 'Thống kê', icon: 'stats-chart' },
-          ].map((t) => {
-            const isActive = activeTab === t.key;
-            return (
-              <TouchableOpacity
-                key={t.key}
-                style={[
-                  styles.subTabBtn,
-                  isActive && { backgroundColor: theme.primary },
-                ]}
-                onPress={() => setActiveTab(t.key)}
-              >
-                <Ionicons
-                  name={t.icon as any}
-                  size={14}
-                  color={isActive ? '#fff' : theme.textMuted}
-                />
-                <Text
-                  style={[
-                    styles.subTabBtnText,
-                    { color: isActive ? '#fff' : theme.textMuted },
-                  ]}
-                >
-                  {t.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+        {/* ADMIN SUB-TABS (GINGER TABS SYNCED WITH VIVU AI) */}
+        <GingerAdminTabs
+          activeTab={activeTab}
+          totalModeration={totalModeration}
+          onSelectTab={setActiveTab}
+        />
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
@@ -1436,28 +1404,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
               </View>
             </View>
 
-            {/* BIỂU ĐỒ LỊCH TRÌNH THEO NGÀY */}
-            <View style={[styles.promptInspectorCard, { backgroundColor: theme.surface, borderColor: theme.border, marginBottom: 12 }]}>
-              <Text style={[styles.promptTitle, { color: theme.text, marginBottom: 10 }]}>
-                📈 Lượt tạo lịch trình trong tuần
-              </Text>
-              <View style={{ flexDirection: 'row', alignItems: 'flex-end', height: 110, gap: 8 }}>
-                {WEEK.map((w) => (
-                  <View key={w.d} style={{ flex: 1, alignItems: 'center', justifyContent: 'flex-end', height: '100%' }}>
-                    <Text style={{ fontSize: 9, color: theme.textMuted, marginBottom: 2 }}>{w.v}</Text>
-                    <View
-                      style={{
-                        width: '70%',
-                        height: Math.max(6, (w.v / weekMax) * 80),
-                        backgroundColor: w.v === weekMax ? theme.secondary : theme.primary,
-                        borderRadius: 5,
-                      }}
-                    />
-                    <Text style={{ fontSize: 9, color: theme.textSub, marginTop: 4 }}>{w.d}</Text>
-                  </View>
-                ))}
-              </View>
-            </View>
+            {/* BIỂU ĐỒ PULSE REPORT LỊCH TRÌNH THEO NGÀY */}
+            <PulseReportChart currentWeek={WEEK} />
 
             {/* ĐỊA ĐIỂM HOT */}
             <View style={[styles.promptInspectorCard, { backgroundColor: theme.surface, borderColor: theme.border, marginBottom: 12 }]}>
