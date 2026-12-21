@@ -27,6 +27,7 @@ import { MOCK_SPECIALTIES, SpecialtyDish } from '../data/mockSpecialties';
 import { MOCK_WEATHER_DATA, LOCAL_TIMING_TIPS } from '../data/mockWeather';
 import { SuggestPlaceModal } from './SuggestPlaceModal';
 import { PlacesMap } from '../components/PlacesMap';
+import { GlassWeatherCard } from '../components/GlassWeatherCard';
 
 interface HomeScreenProps {
   onNavigateToPlanner: () => void;
@@ -244,106 +245,25 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </View>
         </View>
 
-        {/* WIDGET THỜI TIẾT ĐỘNG & GỢI Ý THÔNG MINH */}
-        <View
-          style={[
-            styles.weatherCard,
-            {
-              backgroundColor: theme.surface,
-              borderColor:
-                weatherCondition === 'rainy'
-                  ? 'rgba(59,130,246,0.3)'
-                  : 'rgba(245,158,11,0.3)',
-            },
-          ]}
-        >
-          <View style={styles.weatherHeader}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-              <Text style={{ fontSize: 24 }}>
-                {displayCondition === 'sunny' ? '☀️' : displayCondition === 'rainy' ? '🌧️' : '⛅'}
-              </Text>
-              <View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Text style={[styles.weatherTempText, { color: theme.text }]}>
-                    {currentWeather.temp}°C
-                  </Text>
-                  <Text style={[styles.weatherLabelText, { color: theme.primaryLight }]}>
-                    {isVietnamese ? currentWeather.label : currentWeather.labelEn || currentWeather.label}
-                  </Text>
-                </View>
-                <Text style={{ fontSize: 10, color: theme.textSub }}>
-                  {usingGpsWeather
-                    ? isVietnamese ? '📍 Vị trí GPS của bạn' : '📍 Your GPS Location'
-                    : activeWeatherArea === 'danang'
-                    ? isVietnamese ? 'Đà Nẵng' : 'Da Nang'
-                    : isVietnamese ? 'Hội An' : 'Hoi An'}{' '}
-                  • {isVietnamese ? 'Độ ẩm' : 'Humidity'} {currentWeather.humidity}% •{' '}
-                  {isVietnamese ? 'Mưa' : 'Rain'} {currentWeather.rain_chance}%
-                </Text>
-              </View>
-            </View>
-
-            {/* Nút cập nhật thời tiết thực */}
-            <TouchableOpacity
-              style={[
-                styles.weatherLiveBadge,
-                {
-                  backgroundColor: usingGpsWeather || isLiveWeather ? theme.emeraldLight : theme.bg,
-                  borderColor: usingGpsWeather || isLiveWeather ? theme.emerald : theme.border,
-                },
-              ]}
-              onPress={handleRefresh}
-              activeOpacity={0.8}
-            >
-              <Ionicons
-                name="refresh"
-                size={12}
-                color={usingGpsWeather || isLiveWeather ? theme.emerald : theme.textMuted}
-              />
-              <Text
-                style={{
-                  fontSize: 10,
-                  fontWeight: '800',
-                  color: usingGpsWeather || isLiveWeather ? theme.emerald : theme.textMuted,
-                }}
-              >
-                {usingGpsWeather || isLiveWeather ? 'LIVE' : isVietnamese ? 'Cập nhật' : 'Refresh'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Lời khuyên thích ứng thời tiết */}
-          <View
-            style={[
-              styles.weatherTipBox,
-              {
-                backgroundColor:
-                  weatherCondition === 'rainy' ? theme.blueLight : theme.amberLight,
-              },
-            ]}
-          >
-            <Ionicons
-              name={weatherCondition === 'rainy' ? 'umbrella-outline' : 'sunny-outline'}
-              size={13}
-              color={weatherCondition === 'rainy' ? theme.primaryLight : theme.secondary}
-              style={{ marginTop: 1 }}
-            />
-            <Text
-              style={[
-                styles.weatherTipText,
-                {
-                  color:
-                    weatherCondition === 'rainy' ? theme.primaryLight : theme.secondary,
-                },
-              ]}
-            >
-              <Text style={{ fontWeight: '700' }}>{t('home_weather_tip')}</Text>
-              {isVietnamese
-                ? currentWeather.recommendation
-                : currentWeather.recommendationEn || currentWeather.recommendation}
-            </Text>
-          </View>
-        </View>
+        {/* WIDGET THỜI TIẾT KÍNH MỜ (GLASS WEATHER) & GỢI Ý THÔNG MINH */}
+        <GlassWeatherCard
+          weather={currentWeather}
+          locationLabel={
+            usingGpsWeather
+              ? isVietnamese
+                ? '📍 Vị trí GPS của bạn'
+                : '📍 Your GPS Location'
+              : activeWeatherArea === 'danang'
+              ? isVietnamese
+                ? 'Đà Nẵng'
+                : 'Da Nang'
+              : isVietnamese
+              ? 'Hội An'
+              : 'Hoi An'
+          }
+          isLive={usingGpsWeather || isLiveWeather}
+          onRefresh={handleRefresh}
+        />
 
         {/* SECTION SỰ KIỆN & MÙA LỄ HỘI NỔI BẬT */}
         <View style={{ marginTop: 12 }}>
