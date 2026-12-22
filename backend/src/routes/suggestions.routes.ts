@@ -1,3 +1,7 @@
+import { audit, logged, rejectionReason } from '../lib/activity';
+import { storePhoto } from '../lib/placeImages';
+import { HttpError } from '../lib/http';
+import { requireAuth, requireAdmin } from '../middleware/auth';
 import { Router } from 'express';
 import { Area, ReviewStatus } from '@prisma/client';
 import { prisma } from '../lib/prisma';
@@ -51,7 +55,7 @@ const formatSuggestion = (s: {
 });
 
 /** GET /api/suggestions?status=... */
-router.get('/', async (req, res) => {
+router.get('/', requireAuth, requireAdmin, async (req, res) => {
   try {
     const status = typeof req.query.status === 'string' ? (req.query.status as ReviewStatus) : undefined;
     const suggestions = await prisma.placeSuggestion.findMany({
@@ -67,11 +71,14 @@ router.get('/', async (req, res) => {
 });
 
 /** POST /api/suggestions */
-router.post('/', async (req, res) => {
+router.post('/', requireAuth, async (req, res) => {
   try {
-    const { user_id, user_name, name, area, category, note, image, lat, lng } = req.body ?? {};
+    const { name, area, category, note, image, lat, lng } = req.body ?? {};
+    const user_name = res.locals.user.name;
 
-    if (!name?.trim() || !['danang', 'hoian'].includes(area) || !category) {
+    if (typeof name !== 'string' || !name.trim() || name.length>150 || !['danang','hoian'].includes(area) ||
+        !['food','beach','checkin','culture','cafe'].includes(category) || (note != null && (typeof note !== 'string' || note.length>2000)) ||
+        (lat == null) !== (lng == null) || (lat != null && (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat)>90 || Math.abs(lng)>180))) {
       res.status(400).json({ success: false, message: 'Thiếu tên quán, khu vực (danang/hoian) hoặc danh mục.' });
       return;
     }
@@ -87,7 +94,7 @@ router.post('/', async (req, res) => {
 
     const created = await prisma.placeSuggestion.create({
       data: {
-        user_id: user_id ? String(user_id) : null,
+        user_id: res.locals.user.id,
         user_name: String(user_name || 'Du khách').trim(),
         name: String(name).trim(),
         area: area as Area,
@@ -108,9 +115,9 @@ router.post('/', async (req, res) => {
 });
 
 /** PATCH /api/suggestions/:id/approve -> Duyệt đề xuất và tự thêm Place ở trạng thái tạm ẩn (is_active = false) */
-router.patch('/:id/approve', async (req, res) => {
+router.patch('/:id/approve', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id);
     const suggestion = await prisma.placeSuggestion.findUnique({ where: { id } });
 
     if (!suggestion) {
@@ -123,9 +130,10 @@ router.patch('/:id/approve', async (req, res) => {
         ? { lat: 16.0612, lng: 108.2198 }
         : { lat: 15.8771, lng: 108.326 };
 
+    const image = await storePhoto(suggestion.image || DEFAULT_SUGGESTION_IMAGE);
     const [updatedSuggestion, createdPlace] = await prisma.$transaction([
       prisma.placeSuggestion.update({
-        where: { id },
+        where: { id, status: { not: 'approved' } },
         data: { status: 'approved' },
       }),
       prisma.place.create({
@@ -137,13 +145,14 @@ router.patch('/:id/approve', async (req, res) => {
           lat: suggestion.lat ?? center.lat,
           lng: suggestion.lng ?? center.lng,
           description: suggestion.note || 'Địa điểm do người dùng đề xuất, đang chờ Admin bổ sung thông tin.',
-          image: suggestion.image || DEFAULT_SUGGESTION_IMAGE,
+          image,
           avg_cost: 0,
           open_hours: 'Chưa cập nhật',
           tags: ['người dùng đề xuất'],
           is_active: false,
         },
       }),
+      audit(prisma, res, 'Duyệt đề xuất', id, suggestion.name),
     ]);
 
     res.json({
@@ -154,22 +163,33 @@ router.patch('/:id/approve', async (req, res) => {
       },
     });
   } catch (err) {
+    if (err instanceof HttpError) { res.status(err.status).json({ success: false, message: err.message }); return; }
+    if ((err as { code?: string }).code === 'P2025') {
+      res.status(409).json({ success: false, message: 'Đề xuất đã được xử lý. Vui lòng tải lại.' });
+      return;
+    }
     console.error('[PATCH /api/suggestions/:id/approve]', err);
     res.status(500).json({ success: false, message: 'Không thể phê duyệt đề xuất.' });
   }
 });
 
 /** PATCH /api/suggestions/:id/reject */
-router.patch('/:id/reject', async (req, res) => {
+router.patch('/:id/reject', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const { id } = req.params;
-    const updated = await prisma.placeSuggestion.update({
-      where: { id },
+    const id = String(req.params.id);
+    const reason = rejectionReason(req.body?.reason);
+    const updated = await logged(res, 'Từ chối đề xuất', tx => tx.placeSuggestion.update({
+      where: { id, status: 'pending' },
       data: { status: 'rejected' },
-    });
+    }), reason);
 
     res.json({ success: true, data: formatSuggestion(updated) });
   } catch (err) {
+    if (err instanceof HttpError) { res.status(err.status).json({ success: false, message: err.message }); return; }
+    if ((err as { code?: string }).code === 'P2025') {
+      res.status(409).json({ success: false, message: 'Đề xuất đã được xử lý. Vui lòng tải lại.' });
+      return;
+    }
     console.error('[PATCH /api/suggestions/:id/reject]', err);
     res.status(500).json({ success: false, message: 'Không thể từ chối đề xuất.' });
   }

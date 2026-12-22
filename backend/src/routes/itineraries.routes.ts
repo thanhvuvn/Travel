@@ -1,3 +1,5 @@
+import { shareBase } from '../lib/deployment';
+import { extras, Details, tripPreferences, extraCost } from './tripExtras';
 import { Router } from 'express';
 import { Area, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
@@ -5,6 +7,7 @@ import { asyncRoute, HttpError } from '../lib/http';
 import { requireAuth } from '../middleware/auth';
 
 const router = Router();
+router.use(extras);
 router.use(requireAuth);
 
 interface RawItemInput {
@@ -88,7 +91,10 @@ router.get(
       orderBy: { created_at: 'desc' },
       include: itineraryInclude,
     });
-    res.json({ success: true, data });
+    const details = await prisma.$queryRaw<Details[]>`SELECT d.trip_id,d.start_date,d.interests,d.extra_cost,CASE WHEN d.share_expires_at>now() THEN d.share_key END AS share_key FROM vivu_private.trip_details d JOIN public.itineraries i ON d.trip_id=i.id WHERE i.user_id=${res.locals.user.id}`;
+    const byId = new Map(details.map(d => [d.trip_id,d]));
+    const share_base = shareBase();
+    res.json({ success: true, data: data.map(t => ({ ...t, ...byId.get(t.id), share_base })) });
   })
 );
 
@@ -117,22 +123,27 @@ router.post(
     const items = validateItems(body.items ?? []);
     await assertPlacesExist(items);
 
-    const created = await prisma.itinerary.create({
-      data: {
-        user_id: res.locals.user.id,
-        title,
-        area,
-        days,
-        people,
-        budget: Math.round(budget),
-        total_cost: Math.round(totalCost),
-        event: typeof body.event === 'string' ? body.event.trim() : null,
-        weather: typeof body.weather === 'string' ? body.weather.trim() : null,
-        items: { create: items },
-      },
-      include: itineraryInclude,
-    });
+    const prefs = tripPreferences(body);
+    const created = await prisma.$transaction(async tx => {
+      const trip = await tx.itinerary.create({
+        data: {
+          user_id: res.locals.user.id,
+          title,
+          area,
+          days,
+          people,
+          budget: Math.round(budget),
+          total_cost: Math.round(totalCost),
+          event: typeof body.event === 'string' ? body.event.trim() : null,
+          weather: typeof body.weather === 'string' ? body.weather.trim() : null,
+          items: { create: items },
+        },
+        include: itineraryInclude,
+      });
 
+      await tx.$executeRaw`INSERT INTO vivu_private.trip_details (trip_id,start_date,interests,extra_cost) VALUES (${trip.id},${prefs.start_date},${prefs.interests}::text[],${prefs.extra_cost})`;
+      return { ...trip, ...prefs };
+    });
     res.status(201).json({ success: true, data: created });
   })
 );
@@ -169,6 +180,11 @@ router.put(
     if (items) await assertPlacesExist(items);
 
     const updated = await prisma.$transaction(async (tx) => {
+      if (body.extra_cost !== undefined) {
+        const extra = extraCost(body.extra_cost);
+        await tx.$executeRaw`INSERT INTO vivu_private.trip_details(trip_id,extra_cost) VALUES (${id},${extra})
+          ON CONFLICT (trip_id) DO UPDATE SET extra_cost=EXCLUDED.extra_cost`;
+      }
       if (items) {
         await tx.itineraryItem.deleteMany({ where: { itinerary_id: existing.id } });
         if (items.length > 0) {

@@ -1,17 +1,15 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 
+import { requireAdmin, requireAuth } from '../middleware/auth';
+import { callHistory } from '../lib/adminStats';
+
 const router = Router();
+router.use(requireAuth, requireAdmin);
 
-const DAY_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
-
-/** GET /api/admin/stats -> Thống kê tổng quan & biểu đồ 7 ngày từ PostgreSQL */
 router.get('/', async (_req, res) => {
   try {
-    const sevenDaysAgo = new Date();
-    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
-    sevenDaysAgo.setHours(0, 0, 0, 0);
-
+    const history = callHistory(new Date());
     const [
       totalPlaces,
       activePlaces,
@@ -49,34 +47,10 @@ router.get('/', async (_req, res) => {
         _sum: { tokens_est: true },
       }),
       prisma.aiLog.findMany({
-        where: { created_at: { gte: sevenDaysAgo } },
-        select: { created_at: true },
+        where: { created_at: { gte: history.since } },
+        select: { created_at: true, is_success: true, tokens_est: true, response_ms: true },
       }),
     ]);
-
-    // Gom nhóm lượt gọi AI theo 7 ngày gần nhất
-    const dailyMap = new Map<string, number>();
-    for (let i = 0; i < 7; i++) {
-      const d = new Date(sevenDaysAgo);
-      d.setDate(sevenDaysAgo.getDate() + i);
-      const key = d.toISOString().slice(0, 10);
-      dailyMap.set(key, 0);
-    }
-    recentLogs.forEach((log) => {
-      const key = log.created_at.toISOString().slice(0, 10);
-      if (dailyMap.has(key)) {
-        dailyMap.set(key, (dailyMap.get(key) ?? 0) + 1);
-      }
-    });
-
-    const weeklyCalls = Array.from(dailyMap.entries()).map(([dateStr, count]) => {
-      const dt = new Date(`${dateStr}T00:00:00`);
-      return {
-        date: dateStr,
-        d: DAY_LABELS[dt.getDay()],
-        v: count,
-      };
-    });
 
     const aiStats = {
       total_calls: aiTotal,
@@ -106,7 +80,7 @@ router.get('/', async (_req, res) => {
           total: pendingReviews + pendingSuggestions + openReports,
         },
         aiStats,
-        weeklyCalls,
+        ...history.summarize(recentLogs),
         hotPlaces,
       },
     });

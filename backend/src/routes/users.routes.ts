@@ -1,3 +1,4 @@
+import { logged } from '../lib/activity';
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import { publicUserSelect } from '../lib/auth';
@@ -16,7 +17,7 @@ router.patch('/:id/lock', asyncRoute(async (req, res) => {
   if (!target) throw new HttpError(404, 'Không tìm thấy tài khoản.');
   // Không cho khóa admin, tránh mất quyền quản trị cuối cùng và tự khóa.
   if (target.role === 'admin') throw new HttpError(403, 'Không thể khóa tài khoản quản trị viên.');
-  const user = await prisma.user.update({ where: { id }, data: { is_locked: req.body.is_locked }, select: publicUserSelect });
+  const user = await logged(res, req.body.is_locked ? 'Khóa tài khoản' : 'Mở khóa tài khoản', tx => tx.user.update({ where: { id }, data: { is_locked: req.body.is_locked }, select: publicUserSelect }));
   res.json({ success: true, data: user });
 }));
 export default router;

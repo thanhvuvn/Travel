@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 
 export const publicUserSelect = {
@@ -9,6 +10,6 @@ export function jwtSecret(): string {
   if (!secret || Buffer.byteLength(secret) < 32) throw new Error('JWT_SECRET cần ít nhất 32 bytes.');
   return secret;
 }
-export const signToken = (id: string) => jwt.sign({}, jwtSecret(), {
-  subject: id, algorithm: 'HS256', expiresIn: '1d', issuer: 'vivu-api', audience: 'vivu-client',
+export const signToken = (id: string, mfa = false) => jwt.sign({ mfa }, jwtSecret(), {
+  jwtid: randomUUID(), subject: id, algorithm: 'HS256', expiresIn: '1d', issuer: 'vivu-api', audience: 'vivu-client',
 });

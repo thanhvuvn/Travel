@@ -1,3 +1,6 @@
+import { canRestoreSeed } from '../lib/deployment';
+import { logged, audit } from '../lib/activity';
+import { storePhoto } from '../lib/placeImages';
 import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
@@ -16,11 +19,17 @@ export function validatePlace(body: unknown, partial = false): Prisma.PlaceCreat
   for (const key of ['name', 'type', 'description', 'image', 'open_hours', 'best_time']) {
     if (input[key] === undefined) continue;
     if (key === 'best_time' && input[key] === null) { data[key] = null; continue; }
+    if (key === 'image' && typeof input.image === 'string' && input.image.startsWith('data:')) {
+      const match = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(input.image);
+      if (!match || match[2].length > 204800) throw new HttpError(400, 'Ảnh không hợp lệ hoặc lớn hơn 150 KB.');
+      data.image = input.image;
+      continue;
+    }
     if (typeof input[key] !== 'string' || (input[key] as string).length > 10000) fail(key);
     data[key] = (input[key] as string).trim();
+    if (key === 'image' && data.image && !/^\/api\/place-images\/[a-f0-9]{64}\.(jpeg|png|webp)$/.test(data.image as string) && !/^https?:\/\/\S+$/i.test(data.image as string)) fail(key);
     if (['name', 'type', 'description', 'open_hours'].includes(key) && !data[key]) fail(key);
   }
-  if (data.image && !/^https?:\/\//i.test(data.image as string)) fail('image');
   for (const [key, allowed] of Object.entries({ area: ['danang', 'hoian'], category: categories,
     weather_suitability: ['all', 'sunny', 'rainy', 'indoor'] })) {
     if (input[key] !== undefined) { if (!allowed.includes(input[key] as string)) fail(key); data[key] = input[key]; }
@@ -76,44 +85,48 @@ router.get('/:id', asyncRoute(async (req, res) => {
 }));
 router.use(requireAuth, requireAdmin);
 router.post('/reset-seed', asyncRoute(async (_req, res) => {
-  const localDatabase = (value: string | undefined) => {
-    try { const url = new URL(value || ''); return ['postgres:', 'postgresql:'].includes(url.protocol) && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname); }
-    catch { return false; }
-  };
-  if (process.env.NODE_ENV === 'production' || !localDatabase(process.env.DATABASE_URL) ||
-    !localDatabase(process.env.DIRECT_URL || process.env.DATABASE_URL)) {
+  if (!canRestoreSeed()) {
     throw new HttpError(403, 'Khôi phục mẫu chỉ được phép trên database local/test tại localhost.');
   }
   // Restore only the known demo rows in one transaction, never delete relations.
   // Keep rating/review_count on existing rows because community moderation owns them.
-  const places = await prisma.$transaction(SEED_PLACES.map(place => {
+  const operations = SEED_PLACES.map(place => {
     const { id, rating, review_count, ...metadata } = place;
     return prisma.place.upsert({ where: { id }, update: metadata, create: place });
-  }));
+  });
+  const results = await prisma.$transaction([...operations, audit(prisma, res, 'Khôi phục mẫu', 'seed', 'Địa điểm mẫu')]);
+  const places = results.slice(0, operations.length);
   res.json({ success: true, data: { restored_count: places.length, places } });
 }));
 router.post('/', asyncRoute(async (req, res) => {
-  const place = await prisma.place.create({ data: validatePlace(req.body) });
+  const data = validatePlace(req.body);
+  if (data.image) data.image = await storePhoto(data.image);
+  const place = await logged(res, 'Thêm địa điểm', tx => tx.place.create({ data }));
   res.status(201).json({ success: true, data: place });
 }));
 router.put('/:id', asyncRoute(async (req, res) => {
-  res.json({ success: true, data: await prisma.place.update({ where: { id: String(req.params.id) }, data: validatePlace(req.body, true) }) });
+  const data = validatePlace(req.body, true);
+  if (data.image) data.image = await storePhoto(data.image);
+  const place = await logged(res, 'Sửa địa điểm', tx => tx.place.update({ where: { id: String(req.params.id) }, data }));
+  res.json({ success: true, data: place });
 }));
 router.delete('/:id', asyncRoute(async (req, res) => {
-  res.json({ success: true, data: await prisma.place.update({ where: { id: String(req.params.id) }, data: { is_active: false } }) });
+  res.json({ success: true, data: await logged(res, 'Ẩn địa điểm', tx => tx.place.update({ where: { id: String(req.params.id) }, data: { is_active: false } })) });
 }));
 router.patch('/:id/toggle', asyncRoute(async (req, res) => {
   const id = String(req.params.id);
   if (req.body?.is_active !== undefined) {
     if (typeof req.body.is_active !== 'boolean') throw new HttpError(400, 'is_active phải là boolean.');
-    res.json({ success: true, data: await prisma.place.update({ where: { id }, data: { is_active: req.body.is_active } }) });
+    res.json({ success: true, data: await logged(res, req.body.is_active ? 'Hiện địa điểm' : 'Ẩn địa điểm', tx => tx.place.update({ where: { id }, data: { is_active: req.body.is_active } })) });
     return;
   }
   // Atomic toggle, kể cả khi nhiều admin thao tác đồng thời.
   const place = await prisma.$transaction(async tx => {
     const rows = await tx.$executeRaw`UPDATE places SET is_active = NOT is_active, updated_at = NOW() WHERE id = ${id}`;
     if (!rows) throw new HttpError(404, 'Không tìm thấy địa điểm.');
-    return tx.place.findUnique({ where: { id } });
+    const updated = await tx.place.findUniqueOrThrow({ where: { id } });
+    await audit(tx, res, updated.is_active ? 'Hiện địa điểm' : 'Ẩn địa điểm', id, updated.name);
+    return updated;
   });
   res.json({ success: true, data: place });
 }));

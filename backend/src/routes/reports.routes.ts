@@ -1,3 +1,5 @@
+import { logged, audit } from '../lib/activity';
+import { requireAuth, requireAdmin } from '../middleware/auth';
 import { Router } from 'express';
 import { ReportStatus } from '@prisma/client';
 import { prisma } from '../lib/prisma';
@@ -19,7 +21,7 @@ const formatReport = (r: {
 });
 
 /** GET /api/reports?status=... */
-router.get('/', async (req, res) => {
+router.get('/', requireAuth, requireAdmin, async (req, res) => {
   try {
     const status = typeof req.query.status === 'string' ? (req.query.status as ReportStatus) : undefined;
     const reports = await prisma.placeReport.findMany({
@@ -35,10 +37,11 @@ router.get('/', async (req, res) => {
 });
 
 /** POST /api/reports -> Báo quán đã đóng cửa (chống trùng lặp) */
-router.post('/', async (req, res) => {
+router.post('/', requireAuth, async (req, res) => {
   try {
-    const { place_id, user_id, user_name } = req.body ?? {};
-    if (!place_id || !user_name?.trim()) {
+    const { place_id } = req.body ?? {};
+    const user_name = res.locals.user.name;
+    if (typeof place_id !== "string" || !place_id.trim() || place_id.length > 100) {
       res.status(400).json({ success: false, message: 'Thiếu place_id hoặc user_name.' });
       return;
     }
@@ -46,7 +49,7 @@ router.post('/', async (req, res) => {
     const existing = await prisma.placeReport.findFirst({
       where: {
         place_id: String(place_id),
-        user_name: String(user_name).trim(),
+        user_id: res.locals.user.id,
         status: 'open',
       },
     });
@@ -63,7 +66,7 @@ router.post('/', async (req, res) => {
     const created = await prisma.placeReport.create({
       data: {
         place_id: String(place_id),
-        user_id: user_id ? String(user_id) : null,
+        user_id: res.locals.user.id,
         user_name: String(user_name).trim(),
         status: 'open',
       },
@@ -77,9 +80,9 @@ router.post('/', async (req, res) => {
 });
 
 /** PATCH /api/reports/:id/resolve -> confirmClosed=true sẽ tự động ẩn quán khỏi AI (is_active=false) */
-router.patch('/:id/resolve', async (req, res) => {
+router.patch('/:id/resolve', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id);
     const confirmClosed = Boolean(req.body?.confirmClosed);
 
     const report = await prisma.placeReport.findUnique({ where: { id } });
@@ -88,6 +91,10 @@ router.patch('/:id/resolve', async (req, res) => {
       return;
     }
 
+    if (report.status !== 'open') {
+      res.status(409).json({ success: false, message: 'Báo cáo đã được xử lý.' });
+      return;
+    }
     if (confirmClosed) {
       await prisma.$transaction([
         prisma.place.update({
@@ -98,12 +105,13 @@ router.patch('/:id/resolve', async (req, res) => {
           where: { place_id: report.place_id, status: 'open' },
           data: { status: 'closed_confirmed' },
         }),
+        audit(prisma, res, 'Xác nhận đóng cửa', id, report.place_id),
       ]);
     } else {
-      await prisma.placeReport.update({
-        where: { id },
+      await logged(res, 'Bác bỏ báo cáo', tx => tx.placeReport.update({
+        where: { id, status: 'open' },
         data: { status: 'dismissed' },
-      });
+      }), undefined, report.place_id);
     }
 
     res.json({

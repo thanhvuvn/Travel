@@ -15,6 +15,7 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
     if (error.code === 'P2002') { status = 409; message = 'Dữ liệu đã tồn tại.'; }
     if (error.code === 'P2025') { status = 404; message = 'Không tìm thấy dữ liệu.'; }
   } else if (error?.type === 'entity.parse.failed') { status = 400; message = 'JSON không hợp lệ.'; }
+  else if (error?.type === 'encoding.unsupported') { status=415; message='Không hỗ trợ định dạng nén.'; }
   else if (error?.type === 'entity.too.large') { status = 413; message = 'Dữ liệu quá lớn.'; }
   res.status(status).json({ success: false, message });
 };

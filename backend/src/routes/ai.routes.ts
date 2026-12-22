@@ -1,12 +1,12 @@
 import { Router, Request } from 'express';
-import jwt from 'jsonwebtoken';
+import { optionalAuth, aiQuota } from '../middleware/limits';
 import { Place } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { jwtSecret } from '../lib/auth';
 import { asyncRoute, HttpError } from '../lib/http';
 import { ChatGenerationOptions, createChatHandler } from '../lib/chat';
 
 const router = Router();
+router.post(['/plan','/chat','/vision'],optionalAuth,aiQuota);
 
 const TIME_SLOTS = [
   '07:30 - 08:30',
@@ -31,18 +31,7 @@ function getGeminiConfig() {
 }
 
 function optionalUserId(req: Request): string | null {
-  const match = /^Bearer (\S+)$/i.exec(req.headers.authorization || '');
-  if (!match) return null;
-  try {
-    const payload = jwt.verify(match[1], jwtSecret(), {
-      algorithms: ['HS256'],
-      issuer: 'vivu-api',
-      audience: 'vivu-client',
-    });
-    return typeof payload !== 'string' && payload.sub ? payload.sub : null;
-  } catch {
-    return null;
-  }
+  return req.res?.locals.user?.id ?? null;
 }
 
 async function recordAiLog(
@@ -99,6 +88,7 @@ function orderByProximity(list: Place[]): Place[] {
 }
 
 interface PlanInput {
+  startDate?: string;
   area: 'danang' | 'hoian' | 'both';
   days: number;
   people: number;
@@ -137,7 +127,8 @@ function validatePlanInput(body: unknown): PlanInput {
     ? (raw.weatherPreference as 'sunny' | 'rainy' | 'cloudy')
     : undefined;
 
-  return { area: area as PlanInput['area'], days, people, interests, budget, event, weatherPreference };
+  const startDate = typeof raw.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.startDate) && Number.isFinite(Date.parse(raw.startDate)) ? raw.startDate : undefined;
+  return { startDate, area: area as PlanInput['area'], days, people, interests, budget, event, weatherPreference };
 }
 
 function buildFallbackDays(input: PlanInput, activePlaces: Place[]) {
@@ -165,6 +156,11 @@ function buildFallbackDays(input: PlanInput, activePlaces: Place[]) {
     const scored = candidates
       .map((p) => {
         let score = Math.random() * 0.5;
+        if (input.startDate && p.seasons.length && !p.seasons.includes('all')) {
+          const month = new Date(Date.parse(input.startDate) + i * 86400000).getUTCMonth();
+          const season = ['winter','spring','summer','autumn'][Math.floor(((month + 1) % 12) / 3)];
+          score += p.seasons.includes(season) ? 2 : -2;
+        }
         if (input.interests.includes(p.category)) score += 2;
         if (input.event && input.event !== 'none' && p.events?.includes(input.event)) score += 5;
         if (input.weatherPreference === 'rainy') {
@@ -317,12 +313,13 @@ router.post(
           open_hours: p.open_hours,
           best_time: p.best_time,
           weather_suitability: p.weather_suitability,
-          events: p.events,
+          events: p.events, seasons: p.seasons,
         }));
 
         const prompt = [
           `Bạn là trợ lý du lịch Đà Nẵng - Hội An (Vivu AI). Hãy lập lịch trình ${input.days} ngày cho ${input.people} người.`,
           `Khu vực: ${input.area}. Sở thích: ${input.interests.join(', ') || 'đa dạng'}. Ngân sách tổng: ${input.budget} VNĐ.`,
+          input.startDate ? 'Ngày đi ' + input.startDate + '. Ưu tiên điểm phù hợp với mùa trong seasons.' : '',
           input.event && input.event !== 'none' ? `Ưu tiên sự kiện: ${input.event}.` : '',
           input.weatherPreference ? `Thời tiết dự kiến: ${input.weatherPreference}.` : '',
           `CHỈ ĐƯỢC CHỌN place_id từ danh sách JSON sau (tuyệt đối không bịa địa điểm):`,
