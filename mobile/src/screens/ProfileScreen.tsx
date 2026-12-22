@@ -1,9 +1,9 @@
+import { PersonalTools } from '../components/PersonalTools';
 import React from 'react';
 import {
   Image,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TouchableOpacity,
   View,
@@ -15,6 +15,8 @@ import { useLanguage } from '../context/LanguageContext';
 import { usePlaces } from '../context/PlacesContext';
 import { useTheme } from '../context/ThemeContext';
 import { SurvivalKitSection } from '../components/SurvivalKitSection';
+import { ThemeDayNightSwitch } from '../components/ThemeDayNightSwitch';
+import { LanguageGlassSwitch } from '../components/LanguageGlassSwitch';
 import { Place } from '../types';
 import { Alert } from '../utils/dialog';
 import { formatCurrency } from '../utils/format';
@@ -85,13 +87,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               {user ? user.name : t('profile_guest')}
             </Text>
             <Text style={[styles.userEmail, { color: theme.textSub }]}>
-              {user ? user.email : t('profile_guest_sub')}
+              {user ? user.email : isVietnamese
+                ? 'Đăng nhập để lưu lịch trình và địa điểm yêu thích.'
+                : 'Sign in to save trips and favorite places.'}
             </Text>
-            <View style={[styles.roleBadge, { backgroundColor: theme.blueLight }]}>
-              <Text style={[styles.roleBadgeText, { color: roleLabels[role].color }]}>
-                {t('profile_role')} {roleLabels[role].name}
-              </Text>
-            </View>
           </View>
         </View>
 
@@ -198,11 +197,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 </Text>
               </View>
             </View>
-            <Switch
+            <ThemeDayNightSwitch
               value={isDark}
               onValueChange={setDarkMode}
-              trackColor={{ false: '#CBD5E1', true: theme.primary }}
-              thumbColor="#FFFFFF"
+              accessibilityLabel={t('profile_dark_mode')}
             />
           </View>
 
@@ -218,20 +216,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 </Text>
               </View>
             </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Text style={{ fontSize: 10, fontWeight: '800', color: !isVietnamese ? theme.primary : theme.textSub }}>
-                EN
-              </Text>
-              <Switch
-                value={isVietnamese}
-                onValueChange={(v) => setLanguage(v ? 'vi' : 'en')}
-                trackColor={{ false: '#2563EB', true: theme.primary }}
-                thumbColor="#FFFFFF"
-              />
-              <Text style={{ fontSize: 10, fontWeight: '800', color: isVietnamese ? theme.primary : theme.textSub }}>
-                VI
-              </Text>
-            </View>
+            <LanguageGlassSwitch
+              language={isVietnamese ? 'vi' : 'en'}
+              onChangeLanguage={setLanguage}
+              accessibilityLabel={t('profile_language')}
+            />
           </View>
 
           {onShowOnboarding && (
@@ -247,69 +236,52 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           )}
         </View>
 
-        {/* ĐỊA ĐIỂM YÊU THÍCH */}
-        <View style={[styles.sectionCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <Text style={[styles.sectionTitle, { color: theme.text, marginBottom: 0 }]}>
-              {t('profile_favorites')}
-            </Text>
-            {user && (
+        <PersonalTools key={user?.id ?? "guest"} open={onOpenPlace} favorites={favoritePlaces} />
+        {user && (
+          <View style={[styles.sectionCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <Text style={[styles.sectionTitle, { color: theme.text, marginBottom: 0 }]}>
+                {t('profile_favorites')}
+              </Text>
               <Text style={{ fontSize: 11, color: theme.textMuted }}>
                 {favoritePlaces.length} {isVietnamese ? 'địa điểm' : 'places'}
               </Text>
+            </View>
+
+            {favoritePlaces.length === 0 ? (
+              <View style={{ alignItems: 'center', paddingVertical: 14, gap: 6 }}>
+                <Ionicons name="heart-dislike-outline" size={32} color={theme.textSub} />
+                <Text style={{ fontSize: 12, color: theme.textMuted, textAlign: 'center', lineHeight: 18 }}>
+                  {isVietnamese
+                    ? 'Bạn chưa yêu thích địa điểm nào. Bấm biểu tượng ♡ ở thẻ địa điểm để lưu lại.'
+                    : 'No favorite places yet. Tap ♡ on any place card to save it.'}
+                </Text>
+              </View>
+            ) : (
+              <View style={{ gap: 8 }}>
+                {favoritePlaces.map((p) => (
+                  <TouchableOpacity
+                    key={p.id}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, borderRadius: 12, backgroundColor: theme.bg, borderWidth: 1, borderColor: theme.border }}
+                    activeOpacity={0.8}
+                    onPress={() => onOpenPlace?.(p)}
+                  >
+                    <Image source={{ uri: p.image }} style={{ width: 48, height: 48, borderRadius: 10 }} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: theme.text }} numberOfLines={1}>{p.name}</Text>
+                      <Text style={{ fontSize: 10, color: theme.textSub, marginTop: 2 }}>
+                        {p.area === 'danang' ? (isVietnamese ? 'Đà Nẵng' : 'Da Nang') : (isVietnamese ? 'Hội An' : 'Hoi An')} • {formatCurrency(p.avg_cost)}
+                      </Text>
+                    </View>
+                    <TouchableOpacity onPress={() => toggleFavorite(p.id)} hitSlop={8}>
+                      <Ionicons name="heart" size={20} color={theme.rose} />
+                    </TouchableOpacity>
+                  </TouchableOpacity>
+                ))}
+              </View>
             )}
           </View>
-
-          {!user ? (
-            <View style={{ alignItems: 'center', paddingVertical: 14, gap: 6 }}>
-              <Ionicons name="heart-outline" size={32} color={theme.textSub} />
-              <Text style={{ fontSize: 12, color: theme.textMuted, textAlign: 'center', lineHeight: 18 }}>
-                {isVietnamese
-                  ? 'Đăng nhập để lưu và xem lại các địa điểm bạn yêu thích.'
-                  : 'Sign in to save and revisit your favorite places.'}
-              </Text>
-              <TouchableOpacity
-                style={{ backgroundColor: theme.primary, paddingHorizontal: 18, paddingVertical: 9, borderRadius: 12, marginTop: 4 }}
-                onPress={() => openAuthModal('login')}
-              >
-                <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>
-                  {t('profile_login')}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          ) : favoritePlaces.length === 0 ? (
-            <View style={{ alignItems: 'center', paddingVertical: 14, gap: 6 }}>
-              <Ionicons name="heart-dislike-outline" size={32} color={theme.textSub} />
-              <Text style={{ fontSize: 12, color: theme.textMuted, textAlign: 'center', lineHeight: 18 }}>
-                {isVietnamese
-                  ? 'Bạn chưa yêu thích địa điểm nào. Bấm biểu tượng ♡ ở thẻ địa điểm để lưu lại.'
-                  : 'No favorite places yet. Tap ♡ on any place card to save it.'}
-              </Text>
-            </View>
-          ) : (
-            <View style={{ gap: 8 }}>
-              {favoritePlaces.map((p) => (
-                <TouchableOpacity
-                  key={p.id}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, borderRadius: 12, backgroundColor: theme.bg, borderWidth: 1, borderColor: theme.border }}
-                  activeOpacity={0.8}
-                  onPress={() => onOpenPlace?.(p)}
-                >
-                  <Image source={{ uri: p.image }} style={{ width: 48, height: 48, borderRadius: 10 }} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ fontSize: 12, fontWeight: '700', color: theme.text }} numberOfLines={1}>{p.name}</Text>
-                    <Text style={{ fontSize: 10, color: theme.textSub, marginTop: 2 }}>
-                      {p.area === 'danang' ? (isVietnamese ? 'Đà Nẵng' : 'Da Nang') : (isVietnamese ? 'Hội An' : 'Hoi An')} • {formatCurrency(p.avg_cost)}
-                    </Text>
-                  </View>
-                  <TouchableOpacity onPress={() => toggleFavorite(p.id)} hitSlop={8}>
-                    <Ionicons name="heart" size={20} color={theme.rose} />
-                  </TouchableOpacity>
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
-        </View>
+        )}
 
         {/* CẨM NANG BỎ TÚI & HOTLINE DU LỊCH */}
         <SurvivalKitSection />
@@ -327,7 +299,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </Text>
             <View style={[styles.roleBadge, { backgroundColor: theme.blueLight, marginTop: 0 }]}>
               <Text style={[styles.roleBadgeText, { color: roleLabels[role].color }]}>
-                {roleLabels[role].name}
+                {user ? roleLabels[role].name : roleLabels.guest.badge}
               </Text>
             </View>
           </View>
