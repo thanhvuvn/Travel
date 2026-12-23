@@ -64,7 +64,7 @@ export const GingerAdminTabs: React.FC<GingerAdminTabsProps> = ({
     {
       key: 'users',
       label: 'Người dùng',
-      compactLabel: 'Users',
+      compactLabel: 'Tài khoản',
       icon: 'people',
       accentColor: theme.emerald,
     },
@@ -91,8 +91,8 @@ export const GingerAdminTabs: React.FC<GingerAdminTabsProps> = ({
   );
   const slotWidth = trackWidth > 0 ? (trackWidth - 5 * (tabs.length - 1)) / tabs.length : 0;
 
-  const slideX = useRef(new Animated.Value(0)).current;
-  const stretchX = useRef(new Animated.Value(1)).current;
+  const [slideX] = useState(() => new Animated.Value(0));
+  const [stretchX] = useState(() => new Animated.Value(1));
   const hasMeasuredRef = useRef(false);
 
   useEffect(() => {
@@ -108,7 +108,7 @@ export const GingerAdminTabs: React.FC<GingerAdminTabsProps> = ({
     const onMq = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
     if (Platform.OS === 'web' && typeof window !== 'undefined' && window.matchMedia) {
       mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-      if (mq.matches) setReducedMotion(true);
+      if (mq.matches) void Promise.resolve().then(() => { if (mounted) setReducedMotion(true); });
       mq.addEventListener?.('change', onMq);
     }
     return () => {
@@ -254,6 +254,7 @@ export const GingerAdminTabs: React.FC<GingerAdminTabsProps> = ({
               onKeyDown={(e: unknown) => handleKeyDown(e, idx)}
               style={({ pressed }) => [
                 styles.tabBtn,
+                isCompact && { flexDirection: 'column', paddingHorizontal: 1, paddingVertical: 6 },
                 { opacity: pressed ? 0.8 : 1 },
                 isFocused && styles.focusRing,
               ]}
