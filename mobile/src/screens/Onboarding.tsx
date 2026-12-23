@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useLanguage } from '../context/LanguageContext';
+import { FadeInView } from '../components/AnimatedUI';
 import { useTheme } from '../context/ThemeContext';
 
 interface OnboardingProps {
@@ -10,7 +11,9 @@ interface OnboardingProps {
 
 const SLIDES: {
   icon: keyof typeof Ionicons.glyphMap;
-  color: string;
+  photo: number;
+  caption: string;
+  captionEn: string;
   title: string;
   titleEn: string;
   desc: string;
@@ -18,27 +21,33 @@ const SLIDES: {
 }[] = [
   {
     icon: 'sparkles',
-    color: '#2563EB',
-    title: 'AI lập lịch trình trong 5 giây',
-    titleEn: 'AI Trip Planning in 5 Seconds',
-    desc: 'Chọn khu vực, số ngày, sở thích và ngân sách. Vivu AI chỉ chọn địa điểm thật ở Đà Nẵng - Hội An, sắp xếp theo giờ và cung đường gần nhau.',
-    descEn: 'Pick your area, days, interests, and budget. Vivu AI selects verified Da Nang - Hoi An places and optimizes routes & opening hours.',
+    photo: require('../../assets/intro-dn02.jpg'),
+    caption: 'Cầu Rồng · Đà Nẵng',
+    captionEn: 'Dragon Bridge · Da Nang',
+    title: 'Lên lịch theo cách bạn thích',
+    titleEn: 'Plan a trip your way',
+    desc: 'Chọn số ngày, sở thích và ngân sách. Vivu AI sẽ sắp xếp các điểm đến theo giờ mở cửa và quãng đường di chuyển.',
+    descEn: 'Choose your dates, interests and budget. Vivu AI groups nearby stops and plans around opening hours.',
   },
   {
     icon: 'camera',
-    color: '#F59E0B',
-    title: 'Chụp ảnh - biết ngay món gì, ở đâu',
-    titleEn: 'Snap a Photo — Know the Dish & Where to Eat',
-    desc: 'Chụp món ăn hoặc danh thắng, AI nhận diện kèm độ tin cậy và gợi ý quán tương ứng để thêm thẳng vào lịch trình.',
-    descEn: 'Take a photo of a dish or landmark to get AI recognition, local dining tips, and instant one-tap itinerary insertion.',
+    photo: require('../../assets/intro-dn01.jpg'),
+    caption: 'Mì Quảng · Đà Nẵng',
+    captionEn: 'Mi Quang · Da Nang',
+    title: 'Thấy món ngon, chụp ngay',
+    titleEn: 'Snap a dish you want to try',
+    desc: 'Chụp ảnh món ăn để Vivu AI gợi ý tên món, tìm quán và giúp bạn thêm điểm dừng vào lịch trình.',
+    descEn: 'Take a photo to identify a local dish, find a place to try it and add a stop to your trip.',
   },
   {
     icon: 'location',
-    color: '#10B981',
-    title: 'GPS "Quanh bạn" & dẫn đường',
-    titleEn: 'Nearby GPS & Instant Directions',
-    desc: 'Xem địa điểm gần bạn nhất, hiển thị ghim đánh số trên bản đồ và mở Google Maps dẫn đường chỉ với một chạm.',
-    descEn: 'Discover the closest highlights around you, view numbered map pins, and launch Google Maps directions in one tap.',
+    photo: require('../../assets/intro-ha04.jpg'),
+    caption: 'Sông Hoài · Hội An',
+    captionEn: 'Hoai River · Hoi An',
+    title: 'Khám phá quanh bạn',
+    titleEn: 'Explore nearby',
+    desc: 'Tìm điểm đến gần bạn trên bản đồ. Chạm vào một địa điểm để xem thông tin và mở chỉ đường trong Google Maps.',
+    descEn: 'Find places near you on the map. Tap a spot for details and open directions in Google Maps.',
   },
 ];
 
@@ -46,14 +55,16 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onFinish }) => {
   const { theme } = useTheme();
   const { isVietnamese } = useLanguage();
   const [index, setIndex] = useState(0);
+  const { height } = useWindowDimensions();
   const slide = SLIDES[index];
   const isLast = index === SLIDES.length - 1;
 
   return (
     <View style={[styles.container, { backgroundColor: theme.bg }]}>
       <View style={styles.topRow}>
+        <Text style={[styles.brand, { color: theme.primaryLight }]}>Vivu AI</Text>
         {!isLast ? (
-          <TouchableOpacity onPress={onFinish}>
+          <TouchableOpacity accessibilityRole="button" hitSlop={10} onPress={onFinish}>
             <Text style={[styles.skip, { color: theme.textMuted }]}>{isVietnamese ? 'Bỏ qua' : 'Skip'}</Text>
           </TouchableOpacity>
         ) : (
@@ -61,15 +72,23 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onFinish }) => {
         )}
       </View>
 
-      <View style={styles.center}>
-        <View style={[styles.iconCircle, { backgroundColor: slide.color + '26' }]}>
-          <View style={[styles.iconInner, { backgroundColor: slide.color }]}>
-            <Ionicons name={slide.icon} size={54} color="#fff" />
+      <ScrollView key={index} contentContainerStyle={styles.center} showsVerticalScrollIndicator={false}>
+        <FadeInView duration={210} slideOffset={6}>
+          <View style={[styles.hero, { height: Math.max(160, Math.min(440, height * 0.47)), backgroundColor: theme.blueLight }]}>
+            <Image source={slide.photo} style={styles.photo} resizeMode="cover" />
+            <View style={styles.caption}>
+              <Ionicons name="location-sharp" size={14} color="#fff" />
+              <Text style={styles.captionText}>{isVietnamese ? slide.caption : slide.captionEn}</Text>
+            </View>
           </View>
-        </View>
-        <Text style={[styles.title, { color: theme.text }]}>{isVietnamese ? slide.title : slide.titleEn}</Text>
-        <Text style={[styles.desc, { color: theme.textMuted }]}>{isVietnamese ? slide.desc : slide.descEn}</Text>
-      </View>
+          <View style={styles.step}>
+            <Ionicons name={slide.icon} size={17} color={theme.primaryLight} />
+            <Text style={[styles.count, { color: theme.primaryLight }]}>0{index + 1} / 0{SLIDES.length}</Text>
+          </View>
+          <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>{isVietnamese ? slide.title : slide.titleEn}</Text>
+          <Text style={[styles.desc, { color: theme.textMuted }]}>{isVietnamese ? slide.desc : slide.descEn}</Text>
+        </FadeInView>
+      </ScrollView>
 
       <View style={styles.bottom}>
         <View style={styles.dots}>
@@ -86,6 +105,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onFinish }) => {
         </View>
 
         <TouchableOpacity
+          accessibilityRole="button"
           style={[styles.nextBtn, { backgroundColor: theme.primary }]}
           onPress={() => (isLast ? onFinish() : setIndex(index + 1))}
           activeOpacity={0.85}
@@ -101,28 +121,20 @@ export const Onboarding: React.FC<OnboardingProps> = ({ onFinish }) => {
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingHorizontal: 24, paddingVertical: 20 },
-  topRow: { height: 30, alignItems: 'flex-end', justifyContent: 'center' },
-  skip: { fontSize: 13, fontWeight: '600' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  iconCircle: {
-    width: 200,
-    height: 200,
-    borderRadius: 100,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 32,
-  },
-  iconInner: {
-    width: 130,
-    height: 130,
-    borderRadius: 65,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  title: { fontSize: 22, fontWeight: '800', textAlign: 'center', marginBottom: 12 },
-  desc: { fontSize: 14, lineHeight: 21, textAlign: 'center', paddingHorizontal: 8 },
-  bottom: { gap: 22 },
+  container: { flex: 1, paddingHorizontal: 20, paddingVertical: 16 },
+  topRow: { height: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  brand: { fontSize: 20, fontWeight: '900' },
+  skip: { fontSize: 14, fontWeight: '600' },
+  center: { flexGrow: 1, justifyContent: 'center', paddingVertical: 10 },
+  photo: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
+  hero: { borderRadius: 26, overflow: 'hidden', justifyContent: 'flex-end', padding: 16 },
+  caption: { alignSelf: 'flex-start', backgroundColor: 'rgba(8,18,37,0.78)', flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 16, paddingVertical: 7, paddingHorizontal: 12 },
+  captionText: { color: '#fff', fontSize: 12, fontWeight: '600' },
+  step: { flexDirection: 'row', gap: 7, alignItems: 'center', marginTop: 22, marginBottom: 8 },
+  count: { fontSize: 12, fontWeight: '800', letterSpacing: 1 },
+  title: { fontSize: 25, fontWeight: '800', marginBottom: 10 },
+  desc: { fontSize: 15, lineHeight: 23 },
+  bottom: { gap: 16, paddingTop: 10 },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6 },
   dot: { width: 8, height: 8, borderRadius: 4 },
   dotActive: { width: 24 },

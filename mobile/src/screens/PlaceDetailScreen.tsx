@@ -1,3 +1,4 @@
+import { VisitButton } from '../components/PersonalTools';
 import React, { useState } from 'react';
 import { Image, Linking, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -35,6 +36,8 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
 
   const approvedReviews = reviews.filter((r) => r.place_id === place.id && r.status === 'approved');
 
+  const [sending, setSending] = useState(false);
+  const submitError = (e: unknown) => Alert.alert(isVietnamese ? 'Chưa gửi được' : 'Could not submit', e instanceof Error ? e.message : 'Vui lòng thử lại.');
   const handleReportClosed = () => {
     if (!user) {
       Alert.alert(
@@ -56,27 +59,20 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
         { text: isVietnamese ? 'Hủy' : 'Cancel', style: 'cancel' },
         {
           text: isVietnamese ? 'Gửi báo cáo' : 'Submit report',
-          onPress: () => {
-            const res = reportClosed(place.id, user.name);
-            Alert.alert(
-              res === 'ok'
-                ? isVietnamese ? 'Đã gửi báo cáo' : 'Report submitted'
-                : isVietnamese ? 'Bạn đã báo rồi' : 'Already reported',
-              res === 'ok'
-                ? isVietnamese
-                  ? 'Cảm ơn bạn! Admin sẽ kiểm tra lại thông tin địa điểm này.'
-                  : 'Thank you! An admin will verify this place shortly.'
-                : isVietnamese
-                ? 'Báo cáo của bạn cho địa điểm này đang chờ Admin xử lý.'
-                : 'Your report for this place is already pending review.'
-            );
+          onPress: async () => {
+            setSending(true);
+            try {
+              await reportClosed(place.id, user.name);
+              Alert.alert(isVietnamese ? 'Đã gửi báo cáo' : 'Report submitted', isVietnamese ? 'Admin sẽ kiểm tra thông tin địa điểm.' : 'An admin will review this place.');
+            } catch (e) { submitError(e); }
+            finally { setSending(false); }
           },
         },
       ]
     );
   };
 
-  const handleSubmitReview = () => {
+  const handleSubmitReview = async () => {
     if (!user) {
       Alert.alert(
         isVietnamese ? 'Cần đăng nhập' : 'Sign in required',
@@ -95,7 +91,10 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
       );
       return;
     }
-    addReview(place.id, user.name, myRating, myComment.trim());
+    setSending(true);
+    try { await addReview(place.id, user.name, myRating, myComment.trim()); }
+    catch (e) { submitError(e); return; }
+    finally { setSending(false); }
     setMyComment('');
     setMyRating(5);
     Alert.alert(
@@ -206,6 +205,7 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
           <Text style={[styles.title, { color: theme.text }]}>{place.name}</Text>
           <Text style={[styles.subtitle, { color: theme.textMuted }]}>{place.type}</Text>
 
+          <VisitButton place={place} />
           <View style={styles.ratingRow}>
             <Ionicons name="star" size={14} color={theme.amber} />
             <Text style={[styles.ratingVal, { color: theme.amber }]}>{place.rating}</Text>
@@ -311,7 +311,7 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
 
           <TouchableOpacity
             style={[styles.reportBtn, { borderColor: theme.border, backgroundColor: theme.surface }]}
-            onPress={handleReportClosed}
+            disabled={sending} onPress={handleReportClosed}
             activeOpacity={0.8}
           >
             <Ionicons name="flag-outline" size={15} color={theme.rose} />
@@ -360,11 +360,11 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
               style={[styles.reviewInput, { backgroundColor: theme.bg, borderColor: theme.border, color: theme.text }]}
               placeholder={isVietnamese ? 'Chia sẻ trải nghiệm của bạn...' : 'Share your experience...'}
               placeholderTextColor={theme.textSub}
-              value={myComment}
+              editable={!sending} value={myComment}
               onChangeText={setMyComment}
               multiline
             />
-            <TouchableOpacity style={[styles.reviewSubmit, { backgroundColor: theme.primary }]} onPress={handleSubmitReview}>
+            <TouchableOpacity style={[styles.reviewSubmit, { backgroundColor: theme.primary }]} disabled={sending} onPress={handleSubmitReview}>
               <Ionicons name="send" size={14} color="#fff" />
               <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>
                 {isVietnamese ? 'Gửi đánh giá' : 'Submit Review'}

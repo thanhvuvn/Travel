@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -37,16 +37,16 @@ export const GlassWeatherCard: React.FC<GlassWeatherCardProps> = ({
   const { width: windowWidth } = useWindowDimensions();
 
   const [unit, setUnit] = useState<'C' | 'F'>('C');
-  const [reducedMotion, setReducedMotion] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(() => Platform.OS === 'web' && typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   const [focusedId, setFocusedId] = useState<string | null>(null);
 
-  const unitAnim = useRef(new Animated.Value(1)).current;
+  const [unitAnim] = React.useState(() => new Animated.Value(1));
 
   useEffect(() => {
     let mounted = true;
     AccessibilityInfo.isReduceMotionEnabled()
       .then((enabled) => {
-        if (mounted) setReducedMotion(enabled);
+        if (mounted && Platform.OS !== 'web') setReducedMotion(enabled);
       })
       .catch(() => {});
 
@@ -55,7 +55,6 @@ export const GlassWeatherCard: React.FC<GlassWeatherCardProps> = ({
     const onMq = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
     if (Platform.OS === 'web' && typeof window !== 'undefined' && window.matchMedia) {
       mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-      if (mq.matches) setReducedMotion(true);
       mq.addEventListener?.('change', onMq);
     }
     return () => {

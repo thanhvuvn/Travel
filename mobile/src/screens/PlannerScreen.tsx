@@ -1,3 +1,4 @@
+import { MOCK_TRAVEL_EVENTS } from '../data/mockEvents';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -39,7 +40,6 @@ function formatShortIso(iso: string): string {
   const parts = iso.split('-');
   return parts.length === 3 ? `${parts[2]}/${parts[1]}` : iso;
 }
-import { MOCK_TRAVEL_EVENTS } from '../data/mockEvents';
 
 interface PlannerScreenProps {
   onPlanGenerated: () => void;
@@ -64,7 +64,7 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
   const [tripForecast, setTripForecast] = useState<DailyForecast[] | null>(null);
-  const [loadingForecast, setLoadingForecast] = useState<boolean>(false);
+  const [loadedRange, setLoadedRange] = useState('');
   const [people, setPeople] = useState<number>(2);
   const [peopleInput, setPeopleInput] = useState<string>('2');
   const [interests, setInterests] = useState<string[]>([
@@ -158,7 +158,7 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
     const month = calendarMonth.getMonth();
     const firstDayOfWeek = (new Date(year, month, 1).getDay() + 6) % 7; // Mon = 0 .. Sun = 6
     const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const cells: Array<Date | null> = [];
+    const cells: (Date | null)[] = [];
     for (let i = 0; i < firstDayOfWeek; i++) cells.push(null);
     for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(year, month, d));
     while (cells.length % 7 !== 0) cells.push(null);
@@ -172,10 +172,10 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
 
   useEffect(() => {
     let mounted = true;
-    setLoadingForecast(true);
+
     void fetchDateRangeForecast(area, startIso, endIso).then((list) => {
       if (!mounted) return;
-      setLoadingForecast(false);
+      setLoadedRange(area+startIso+endIso);
       setTripForecast(list);
       if (list && list.length > 0) {
         const hasRain = list.some((d) => d.condition === 'rainy' || d.rainChance >= 60);
@@ -190,6 +190,7 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
     };
   }, [area, startIso, endIso]);
 
+  const loadingForecast = loadedRange !== area+startIso+endIso;
   const interestOptions = [
     { key: 'food', label: isVietnamese ? 'Ẩm thực đặc sản' : 'Local Cuisine', icon: '🍜' },
     { key: 'checkin', label: isVietnamese ? 'Sống ảo / Check-in' : 'Photo Spots', icon: '📸' },
@@ -242,6 +243,7 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
 
     try {
       const result = await createPlan({
+        startDate: startIso,
         area,
         days,
         people,
@@ -289,12 +291,12 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
         <View
           style={[
             styles.timingBanner,
-            { backgroundColor: theme.surface, borderColor: theme.border },
+            { backgroundColor: theme.isDark ? '#342B22' : '#FFF6DC', borderLeftColor: theme.amber },
           ]}
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-            <Ionicons name="time-outline" size={15} color={theme.secondary} />
-            <Text style={[styles.timingBannerTitle, { color: theme.text }]}>
+            <Ionicons name="sunny" size={18} color={theme.isDark ? '#FFD483' : '#92520A'} />
+            <Text style={[styles.timingBannerTitle, { color: theme.isDark ? '#FFD483' : '#824208' }]}>
               {t('planner_timing_title')}
             </Text>
           </View>
@@ -340,6 +342,8 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
               return (
                 <TouchableOpacity
                   key={opt.key}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: isSelected }}
                   style={[
                     styles.areaOption,
                     { backgroundColor: theme.bg, borderColor: theme.border },
@@ -350,6 +354,9 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
                   ]}
                   onPress={() => setArea(opt.key)}
                 >
+                  {isSelected && (
+                    <Ionicons name="checkmark-circle" size={16} color={theme.primaryLight} style={styles.areaCheck} />
+                  )}
                   <Text style={styles.areaEmoji}>{opt.emoji}</Text>
                   <Text
                     style={[
@@ -389,7 +396,6 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
                 onPress={() => openCalendar('start')}
                 activeOpacity={0.8}
               >
-                <Ionicons name="calendar-outline" size={16} color={theme.primary} />
                 <Text style={[styles.dateText, { color: theme.text }]} numberOfLines={1}>
                   {formatDisplayDate(startDate)}
                 </Text>
@@ -406,7 +412,6 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
                 onPress={() => openCalendar('end')}
                 activeOpacity={0.8}
               >
-                <Ionicons name="calendar-outline" size={16} color={theme.primary} />
                 <Text style={[styles.dateText, { color: theme.text }]} numberOfLines={1}>
                   {formatDisplayDate(endDate)}
                 </Text>
@@ -429,7 +434,7 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
                   : isVietnamese ? 'Ngoài 16 ngày' : 'Beyond 16 days'}
               </Text>
             </View>
-            {tripForecast && tripForecast.length > 0 ? (
+            {!loadingForecast && tripForecast && tripForecast.length > 0 ? (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
                 {tripForecast.map((f) => (
                   <View
@@ -477,7 +482,7 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
                   onPress={() => updateDays(days - 1)}
                   disabled={days <= 1}
                 >
-                  <Ionicons name="remove" size={16} color={days <= 1 ? theme.textSub : theme.primary} />
+                  <Ionicons name="remove" size={16} color={days <= 1 ? theme.textSub : theme.primaryLight} />
                 </TouchableOpacity>
                 <TextInput
                   style={[styles.stepperInput, { color: theme.text }]}
@@ -493,7 +498,7 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
                   onPress={() => updateDays(days + 1)}
                   disabled={days >= 7}
                 >
-                  <Ionicons name="add" size={16} color={days >= 7 ? theme.textSub : theme.primary} />
+                  <Ionicons name="add" size={16} color={days >= 7 ? theme.textSub : theme.primaryLight} />
                 </TouchableOpacity>
               </View>
             </View>
@@ -508,7 +513,7 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
                   onPress={() => updatePeople(people - 1)}
                   disabled={people <= 1}
                 >
-                  <Ionicons name="remove" size={16} color={people <= 1 ? theme.textSub : theme.primary} />
+                  <Ionicons name="remove" size={16} color={people <= 1 ? theme.textSub : theme.primaryLight} />
                 </TouchableOpacity>
                 <TextInput
                   style={[styles.stepperInput, { color: theme.text }]}
@@ -524,7 +529,7 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
                   onPress={() => updatePeople(people + 1)}
                   disabled={people >= 50}
                 >
-                  <Ionicons name="add" size={16} color={people >= 50 ? theme.textSub : theme.primary} />
+                  <Ionicons name="add" size={16} color={people >= 50 ? theme.textSub : theme.primaryLight} />
                 </TouchableOpacity>
               </View>
             </View>
@@ -817,8 +822,8 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
           {role === 'guest' && (
             <Text style={[styles.disclaimerText, { color: theme.textSub, marginTop: 8 }]}>
               {isVietnamese
-                ? `Khách dùng thử: còn ${Math.max(0, GUEST_AI_LIMIT - guestUsed)}/${GUEST_AI_LIMIT} lượt tạo lịch (không lưu).`
-                : `Guest trial: ${Math.max(0, GUEST_AI_LIMIT - guestUsed)}/${GUEST_AI_LIMIT} generations left (unsaved).`}
+                ? `Khách dùng thử: còn ${Math.max(0, GUEST_AI_LIMIT - guestUsed)}/${GUEST_AI_LIMIT} lượt tạo lịch trong 24 giờ (không lưu).`
+                : `Guest trial: ${Math.max(0, GUEST_AI_LIMIT - guestUsed)}/${GUEST_AI_LIMIT} generations left per 24 hours (unsaved).`}
             </Text>
           )}
 
@@ -978,7 +983,7 @@ export const PlannerScreen: React.FC<PlannerScreenProps> = ({ onPlanGenerated })
                           : isStart || isEnd
                           ? '#fff'
                           : inRange
-                          ? theme.primary
+                          ? theme.primaryLight
                           : theme.text,
                       }}
                     >
@@ -1041,9 +1046,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 1,
   },
+  areaCheck: { position: 'absolute', right: 5, top: 5 },
   areaEmoji: { fontSize: 20, marginBottom: 4 },
   areaOptionText: { fontSize: 11, fontWeight: '700' },
-  areaOptionSub: { fontSize: 8, marginTop: 2, textAlign: 'center' },
+  areaOptionSub: { fontSize: 10, marginTop: 2, textAlign: 'center' },
   rowTwoCols: { flexDirection: 'row', gap: 12 },
   colHalf: { flex: 1 },
   fieldLabel: { fontSize: 10, marginBottom: 8 },
@@ -1102,16 +1108,15 @@ const styles = StyleSheet.create({
   errorDesc: { fontSize: 12, textAlign: 'center', lineHeight: 18 },
   errorBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 12, marginTop: 6 },
   errorBtnText: { color: '#fff', fontSize: 12, fontWeight: '800' },
+  // Editorial note inspired by Uiverse's alexmaracinaru/tender-fly-40.
   timingBanner: {
-    marginHorizontal: 16,
-    marginTop: 12,
-    marginBottom: 6,
-    padding: 12,
-    borderRadius: 16,
-    borderWidth: 1,
+    marginBottom: 8,
+    padding: 14,
+    borderRadius: 14,
+    borderLeftWidth: 4,
   },
-  timingBannerTitle: { fontSize: 12, fontWeight: '700' },
-  timingBannerDesc: { fontSize: 10, lineHeight: 15, marginTop: 2 },
+  timingBannerTitle: { fontSize: 13, fontWeight: '800' },
+  timingBannerDesc: { fontSize: 12, lineHeight: 18, marginTop: 2 },
   eventOptionChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1151,6 +1156,8 @@ const styles = StyleSheet.create({
   },
   stepperInput: {
     flex: 1,
+    minWidth: 0,
+    textAlign: 'center',
     fontSize: 14,
     fontWeight: '800',
     paddingVertical: 0,
@@ -1225,8 +1232,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 12,
     height: 40,
-    paddingHorizontal: 10,
-    gap: 6,
+    paddingHorizontal: 8,
+    gap: 4,
   },
   calOverlay: {
     flex: 1,

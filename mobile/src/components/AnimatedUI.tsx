@@ -1,9 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Animated,
   Easing,
   Platform,
-  Pressable,
   StyleProp,
   StyleSheet,
   Text,
@@ -37,7 +36,7 @@ export const ScalePress: React.FC<ScalePressProps> = ({
   style,
   activeOpacity = 0.88,
 }) => {
-  const scaleAnim = useRef(new Animated.Value(1)).current;
+  const [scaleAnim] = React.useState(() => new Animated.Value(1));
 
   const handlePressIn = () => {
     if (disabled) return;
@@ -94,8 +93,8 @@ export const FadeInView: React.FC<FadeInViewProps> = ({
   style,
   triggerKey,
 }) => {
-  const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(slideOffset)).current;
+  const [opacity] = React.useState(() => new Animated.Value(0));
+  const [translateY] = React.useState(() => new Animated.Value(slideOffset));
 
   useEffect(() => {
     opacity.setValue(0);
@@ -156,7 +155,7 @@ export const PulseView: React.FC<PulseViewProps> = ({
   maxOpacity = 1,
   duration = 850,
 }) => {
-  const opacity = useRef(new Animated.Value(maxOpacity)).current;
+  const [opacity] = React.useState(() => new Animated.Value(maxOpacity));
 
   useEffect(() => {
     const loop = Animated.loop(
@@ -197,7 +196,7 @@ export const LaserSweep: React.FC<LaserSweepProps> = ({
   height = 210,
   fast = false,
 }) => {
-  const translateY = useRef(new Animated.Value(8)).current;
+  const [translateY] = React.useState(() => new Animated.Value(8));
 
   useEffect(() => {
     const d = fast ? 750 : 1900;
@@ -265,7 +264,7 @@ export const AccordionBox: React.FC<AccordionBoxProps> = ({
   children,
 }) => {
   const [expanded, setExpanded] = useState(defaultExpanded);
-  const rotateAnim = useRef(new Animated.Value(defaultExpanded ? 1 : 0)).current;
+  const [rotateAnim] = React.useState(() => new Animated.Value(defaultExpanded ? 1 : 0));
 
   const toggle = () => {
     const next = !expanded;

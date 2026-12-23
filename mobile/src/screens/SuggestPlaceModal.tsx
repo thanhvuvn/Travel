@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -52,16 +52,7 @@ export const SuggestPlaceModal: React.FC<Props> = ({ visible, onClose }) => {
   const [lng, setLng] = useState('');
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (visible) {
-      setName('');
-      setNote('');
-      setImage(null);
-      setLat('');
-      setLng('');
-      setError('');
-    }
-  }, [visible]);
+
 
   const pickPhoto = async (useCamera: boolean) => {
     setError('');
@@ -129,7 +120,8 @@ export const SuggestPlaceModal: React.FC<Props> = ({ visible, onClose }) => {
     setLng(coords.lng.toFixed(5));
   };
 
-  const submit = () => {
+  const [sending, setSending] = useState(false);
+  const submit = async () => {
     if (!user) return;
     if (name.trim().length < 3) {
       setError(
@@ -149,7 +141,7 @@ export const SuggestPlaceModal: React.FC<Props> = ({ visible, onClose }) => {
     }
     const la = lat.trim() ? parseFloat(lat) : null;
     const ln = lng.trim() ? parseFloat(lng) : null;
-    if ((lat.trim() && Number.isNaN(la)) || (lng.trim() && Number.isNaN(ln))) {
+    if ((la === null) !== (ln === null) || (la !== null && (!Number.isFinite(la) || Math.abs(la) > 90)) || (ln !== null && (!Number.isFinite(ln) || Math.abs(ln) > 180))) {
       setError(
         isVietnamese
           ? 'Tọa độ không hợp lệ. Có thể để trống nếu bạn không biết.'
@@ -157,7 +149,8 @@ export const SuggestPlaceModal: React.FC<Props> = ({ visible, onClose }) => {
       );
       return;
     }
-    addSuggestion(user.name, {
+    setSending(true);
+    try { await addSuggestion(user.name, {
       name: name.trim(),
       area,
       category,
@@ -165,13 +158,14 @@ export const SuggestPlaceModal: React.FC<Props> = ({ visible, onClose }) => {
       image,
       lat: la,
       lng: ln,
-    });
+    }); } catch (e) { setError(e instanceof Error ? e.message : "Không thể gửi."); return; }
+    finally { setSending(false); }
     onClose();
     Alert.alert(
       isVietnamese ? 'Cảm ơn bạn!' : 'Thank you!',
       isVietnamese
-        ? 'Đề xuất kèm ảnh thật đã được gửi tới Admin. Địa điểm sẽ xuất hiện sau khi được duyệt.'
-        : 'Your suggestion with real photo was sent to Admin and will appear once approved.'
+        ? 'Admin đã nhận đề xuất. Địa điểm sẽ hiển thị sau khi được duyệt và mở công khai.'
+        : 'Your suggestion will appear after review and publication.'
     );
   };
 
@@ -347,7 +341,7 @@ export const SuggestPlaceModal: React.FC<Props> = ({ visible, onClose }) => {
               </View>
             ) : null}
 
-            <TouchableOpacity style={[styles.submit, { backgroundColor: theme.primary }]} onPress={submit} activeOpacity={0.85}>
+            <TouchableOpacity style={[styles.submit, { backgroundColor: theme.primary }]} disabled={sending || pickingPhoto} onPress={submit} activeOpacity={0.85}>
               <Ionicons name="paper-plane" size={16} color="#fff" />
               <Text style={{ color: '#fff', fontSize: 14, fontWeight: '800' }}>
                 {isVietnamese ? 'Gửi đề xuất' : 'Submit Suggestion'}

@@ -11,9 +11,9 @@ import { Place } from '../types';
 import { formatCurrency } from '../utils/format';
 
 type Message = { id: number; role: 'user'; text: string } | { id: number; role: 'assistant'; data: AiChatResponse };
-interface Props { launcherVisible: boolean; onOpenPlace: (place: Place) => void; onOpenItinerary: () => void }
+interface Props { onOpenPlace: (place: Place) => void; onOpenItinerary: () => void }
 
-export function TravelChat({ launcherVisible, onOpenPlace, onOpenItinerary }: Props) {
+export function TravelChat({ onOpenPlace, onOpenItinerary }: Props) {
   const { theme } = useTheme();
   const { lang, isVietnamese: vi, toggleLanguage } = useLanguage();
   const { plan, addPlaceToDay } = useAppData();
@@ -54,9 +54,9 @@ export function TravelChat({ launcherVisible, onOpenPlace, onOpenItinerary }: Pr
     : ['Where to eat in Da Nang under 100,000 VND?', 'Where should I go when it rains?', 'Suggest an evening in Hoi An'];
 
   return <>
-    {launcherVisible && <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('Mở trợ lý du lịch Vivu AI', 'Open Vivu AI travel assistant')} onPress={() => setOpen(true)} style={[styles.launcher, { backgroundColor: theme.primary }]}>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('Mở trợ lý du lịch Vivu AI', 'Open Vivu AI travel assistant')} onPress={() => setOpen(true)} style={[styles.launcher, { backgroundColor: theme.primary }]}>
       <Ionicons name="chatbubbles" size={23} color="#fff" /><Text style={styles.whiteBold}>Vivu AI</Text>
-    </TouchableOpacity>}
+    </TouchableOpacity>
     <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
       <SafeAreaView style={styles.backdrop}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.keyboard}>
@@ -75,7 +75,7 @@ export function TravelChat({ launcherVisible, onOpenPlace, onOpenItinerary }: Pr
               </View>
               {/* send reads the request lock only when pressed, never during this render. */}
               {/* eslint-disable-next-line react-hooks/refs */}
-              {messages.length === 0 && prompts.map(prompt => <TouchableOpacity key={prompt} accessibilityRole="button" style={[styles.prompt, { borderColor: theme.border, backgroundColor: theme.card }]} onPress={() => void send(prompt)} disabled={busy}><Text style={{ color: theme.primary }}>{prompt} →</Text></TouchableOpacity>)}
+              {messages.length === 0 && prompts.map(prompt => <TouchableOpacity key={prompt} accessibilityRole="button" style={[styles.prompt, { borderColor: theme.border, backgroundColor: theme.card }]} onPress={() => void send(prompt)} disabled={busy}><Text style={{ color: theme.primaryLight }}>{prompt} →</Text></TouchableOpacity>)}
               {messages.map(m => <View key={m.id} style={[styles.bubble, m.role === 'user' ? styles.userBubble : null, { backgroundColor: m.role === 'user' ? theme.primary : theme.card }]}>
                 <Text selectable style={[styles.body, { color: m.role === 'user' ? '#fff' : theme.text }]}>{m.role === 'user' ? m.text : m.data.reply[lang]}</Text>
                 {m.role === 'assistant' && <>
@@ -91,29 +91,29 @@ export function TravelChat({ launcherVisible, onOpenPlace, onOpenItinerary }: Pr
                         <View style={styles.grow}><Text style={[styles.placeName, { color: theme.text }]}>{place.name}</Text><Text style={[styles.meta, { color: theme.textMuted }]}>{place.area === 'danang' ? 'Đà Nẵng' : 'Hội An'} · {formatCurrency(place.avg_cost)}</Text><Text style={[styles.meta, { color: theme.textMuted }]}>{place.open_hours}</Text></View>
                       </View>
                       <View style={styles.actions}>
-                        <TouchableOpacity accessibilityRole="button" style={[styles.action, { backgroundColor: theme.blueLight }]} onPress={() => { setOpen(false); onOpenPlace(place); }}><Text style={{ color: theme.primary, fontWeight: '600' }}>{tr('Xem chi tiết', 'Details')}</Text></TouchableOpacity>
+                        <TouchableOpacity accessibilityRole="button" style={[styles.action, { backgroundColor: theme.blueLight }]} onPress={() => { setOpen(false); onOpenPlace(place); }}><Text style={{ color: theme.primaryLight, fontWeight: '600' }}>{tr('Xem chi tiết', 'Details')}</Text></TouchableOpacity>
                         <TouchableOpacity accessibilityRole="button" disabled={added} style={[styles.action, { backgroundColor: added ? theme.emeraldLight : theme.primary }]} onPress={() => addPlaceToDay(targetDay, place)}><Text style={{ color: added ? theme.emerald : '#fff', fontWeight: '600' }}>{added ? tr('✓ Đã thêm', '✓ Added') : tr('+ Thêm vào lịch', '+ Add to plan')}</Text></TouchableOpacity>
                       </View>
                     </View>;
                   })}
                 </>}
               </View>)}
-              {busy && <View style={styles.row}><ActivityIndicator color={theme.primary} /><Text style={{ color: theme.textMuted }}>{tr('Vivu đang tìm gợi ý cho bạn…', 'Vivu is finding ideas for you…')}</Text></View>}
-              {!!error && <View accessibilityLiveRegion="polite" style={[styles.bubble, { backgroundColor: theme.roseLight }]}><Text style={{ color: theme.rose }}>{error === 'busy' ? tr('Vivu AI đang bận hoặc chưa sẵn sàng. Bạn thử lại sau nhé.', 'Vivu AI is busy or unavailable. Please try again shortly.') : tr('Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.', 'Could not connect. Check your connection and retry.')}</Text><TouchableOpacity accessibilityRole="button" style={styles.prompt} onPress={() => pending && void send(pending, true)}><Text style={{ color: theme.primary }}>{tr('Thử lại', 'Retry')} ↻</Text></TouchableOpacity></View>}
+              {busy && <View style={styles.row}><ActivityIndicator color={theme.primaryLight} /><Text style={{ color: theme.textMuted }}>{tr('Vivu đang tìm gợi ý cho bạn…', 'Vivu is finding ideas for you…')}</Text></View>}
+              {!!error && <View accessibilityLiveRegion="polite" style={[styles.bubble, { backgroundColor: theme.roseLight }]}><Text style={{ color: theme.rose }}>{error === 'busy' ? tr('Vivu AI đang bận hoặc chưa sẵn sàng. Bạn thử lại sau nhé.', 'Vivu AI is busy or unavailable. Please try again shortly.') : tr('Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.', 'Could not connect. Check your connection and retry.')}</Text><TouchableOpacity accessibilityRole="button" style={styles.prompt} onPress={() => pending && void send(pending, true)}><Text style={{ color: theme.primaryLight }}>{tr('Thử lại', 'Retry')} ↻</Text></TouchableOpacity></View>}
             </ScrollView>
             <View style={[styles.footer, { borderColor: theme.border, backgroundColor: theme.card }]}>
               <View style={styles.row}>
                 <Text style={[styles.meta, { color: theme.textMuted }]}>{tr('Thêm vào:', 'Add to:')}</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
-                  {(plan?.days ?? [{ day: 1 }]).map((day, i) => <TouchableOpacity key={day.day} accessibilityRole="button" accessibilityState={{ selected: targetDay === i }} style={[styles.day, { backgroundColor: targetDay === i ? theme.blueLight : theme.bg }]} onPress={() => setDayIndex(i)}><Text style={{ color: targetDay === i ? theme.primary : theme.textMuted }}>{tr('Ngày', 'Day')} {day.day}</Text></TouchableOpacity>)}
+                  {(plan?.days ?? [{ day: 1 }]).map((day, i) => <TouchableOpacity key={day.day} accessibilityRole="button" accessibilityState={{ selected: targetDay === i }} style={[styles.day, { backgroundColor: targetDay === i ? theme.blueLight : theme.bg }]} onPress={() => setDayIndex(i)}><Text style={{ color: targetDay === i ? theme.primaryLight : theme.textMuted }}>{tr('Ngày', 'Day')} {day.day}</Text></TouchableOpacity>)}
                 </ScrollView>
-                {!!plan && <TouchableOpacity accessibilityRole="button" onPress={() => { setOpen(false); onOpenItinerary(); }}><Text style={{ color: theme.primary }}>{tr('Xem lịch', 'View plan')} →</Text></TouchableOpacity>}
+                {!!plan && <TouchableOpacity accessibilityRole="button" onPress={() => { setOpen(false); onOpenItinerary(); }}><Text style={{ color: theme.primaryLight }}>{tr('Xem lịch', 'View plan')} →</Text></TouchableOpacity>}
               </View>
               <View style={[styles.composer, { backgroundColor: theme.inputBg, borderColor: theme.border }]}>
                 <TextInput accessibilityLabel={tr('Tin nhắn cho Vivu AI', 'Message Vivu AI')} value={draft} onChangeText={setDraft} placeholder={tr('Hỏi Vivu về chuyến đi của bạn…', 'Ask Vivu about your trip…')} placeholderTextColor={theme.textSub} maxLength={2000} multiline editable={!busy && !error} style={[styles.input, { color: theme.text }]} />
                 <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('Gửi tin nhắn', 'Send message')} disabled={busy || !draft.trim() || !!error} onPress={() => void send(draft)} style={[styles.send, { backgroundColor: theme.primary, opacity: busy || !draft.trim() || error ? 0.4 : 1 }]}><Ionicons name="arrow-up" size={22} color="#fff" /></TouchableOpacity>
               </View>
-              {!!error && <TouchableOpacity accessibilityRole="button" onPress={() => { setMessages(prev => prev.slice(0, -1)); setDraft(pending ?? ''); setPending(null); setError(null); }}><Text style={[styles.meta, { color: theme.primary }]}>{tr('Sửa câu hỏi', 'Edit question')}</Text></TouchableOpacity>}
+              {!!error && <TouchableOpacity accessibilityRole="button" onPress={() => { setMessages(prev => prev.slice(0, -1)); setDraft(pending ?? ''); setPending(null); setError(null); }}><Text style={[styles.meta, { color: theme.primaryLight }]}>{tr('Sửa câu hỏi', 'Edit question')}</Text></TouchableOpacity>}
               <TouchableOpacity accessibilityRole="link" onPress={() => void Linking.openURL('https://open-meteo.com/')}><Text style={[styles.disclaimer, { color: theme.textSub }]}>{tr('AI có thể nhầm. Giá tham khảo · Thời tiết: Open-Meteo', 'AI can make mistakes. Estimated prices · Weather: Open-Meteo')}</Text></TouchableOpacity>
             </View>
           </View>
@@ -124,7 +124,7 @@ export function TravelChat({ launcherVisible, onOpenPlace, onOpenItinerary }: Pr
 }
 
 const styles = StyleSheet.create({
-  launcher: { position: 'absolute', right: 18, bottom: 92, borderRadius: 28, paddingHorizontal: 18, height: 52, flexDirection: 'row', alignItems: 'center', gap: 8, elevation: 6, boxShadow: '0 5px 18px rgba(37,99,235,0.28)' },
+  launcher: { borderRadius: 14, paddingHorizontal: 14, minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   whiteBold: { color: '#fff', fontWeight: '700', fontSize: 13 },
   backdrop: { flex: 1, backgroundColor: 'rgba(2,6,23,0.45)', alignItems: 'center' },
   keyboard: { flex: 1, width: '100%', maxWidth: 520, justifyContent: 'flex-end' },

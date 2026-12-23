@@ -62,7 +62,7 @@ export const PearlBar: React.FC<PearlBarProps> = ({
   const isCompact = windowWidth <= 380;
   const barMaxWidth = Math.min(440, windowWidth - 20);
 
-  const [reducedMotion, setReducedMotion] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(() => Platform.OS === 'web' && typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   const [plusOpen, setPlusOpen] = useState(false);
   const [trackWidth, setTrackWidth] = useState(0);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
@@ -142,9 +142,9 @@ export const PearlBar: React.FC<PearlBarProps> = ({
   const slotWidth = trackWidth > 0 ? trackWidth / tabs.length : 0;
 
   // Animated values for the refracting lens & expandable plus bubble
-  const lensX = useRef(new Animated.Value(0)).current;
-  const lensStretch = useRef(new Animated.Value(1)).current;
-  const plusAnim = useRef(new Animated.Value(0)).current;
+  const [lensX] = React.useState(() => new Animated.Value(0));
+  const [lensStretch] = React.useState(() => new Animated.Value(1));
+  const [plusAnim] = React.useState(() => new Animated.Value(0));
   const hasMeasuredRef = useRef(false);
 
   // Respect system reduced motion preference
@@ -152,7 +152,7 @@ export const PearlBar: React.FC<PearlBarProps> = ({
     let mounted = true;
     AccessibilityInfo.isReduceMotionEnabled()
       .then((enabled) => {
-        if (mounted) setReducedMotion(enabled);
+        if (mounted && Platform.OS !== 'web') setReducedMotion(enabled);
       })
       .catch(() => {});
 
@@ -164,7 +164,6 @@ export const PearlBar: React.FC<PearlBarProps> = ({
     const onMqChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
     if (Platform.OS === 'web' && typeof window !== 'undefined' && window.matchMedia) {
       mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-      if (mq.matches) setReducedMotion(true);
       mq.addEventListener?.('change', onMqChange);
     }
 

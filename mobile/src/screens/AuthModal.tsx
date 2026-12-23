@@ -2,9 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
-  Linking,
   Modal,
-  NativeModules,
   Platform,
   ScrollView,
   StyleSheet,
@@ -14,12 +12,11 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import * as AuthSession from 'expo-auth-session';
 import * as Google from 'expo-auth-session/providers/google';
-import { PKCE_VERIFIER_KEY, useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { Alert } from '../utils/dialog';
@@ -31,21 +28,14 @@ const GOOGLE_ANDROID_CLIENT_ID = (process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_
 const GOOGLE_IOS_CLIENT_ID = (process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || GOOGLE_WEB_CLIENT_ID).trim();
 const SUPABASE_URL = (process.env.EXPO_PUBLIC_SUPABASE_URL || '').trim().replace(/\/$/, '');
 
-function extractOAuthParam(url: string, key: string): string | undefined {
-  const hashIdx = url.indexOf('#');
-  const queryIdx = url.indexOf('?');
-  const raw = hashIdx >= 0 ? url.slice(hashIdx + 1) : queryIdx >= 0 ? url.slice(queryIdx + 1) : '';
-  if (!raw) return undefined;
-  for (const pair of raw.split('&')) {
-    const [k, v = ''] = pair.split('=');
-    if (decodeURIComponent(k) === key) return decodeURIComponent(v.replace(/\+/g, ' '));
-  }
-  return undefined;
-}
-
 type AuthMode = 'login' | 'register' | 'forgot';
 
 export const AuthModal: React.FC = () => {
+  const { isAuthModalVisible, isGoogleSigningIn } = useAuth();
+  return isAuthModalVisible || isGoogleSigningIn ? <AuthForm /> : null;
+};
+
+const AuthForm: React.FC = () => {
   const { theme } = useTheme();
   const { isVietnamese } = useLanguage();
   const {
@@ -64,12 +54,14 @@ export const AuthModal: React.FC = () => {
   const [mode, setMode] = useState<AuthMode>(authModalInitialTab);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [otp, setOtp] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const [googleRequest, googleResponse, promptGoogleAsync] = Google.useAuthRequest({
+  const [googleRequest, , promptGoogleAsync] = Google.useIdTokenAuthRequest({
+    shouldAutoExchangeCode: false,
     webClientId: GOOGLE_WEB_CLIENT_ID || 'unconfigured-web-client-id',
     androidClientId: GOOGLE_ANDROID_CLIENT_ID || 'unconfigured-android-client-id',
     iosClientId: GOOGLE_IOS_CLIENT_ID || 'unconfigured-ios-client-id',
@@ -81,38 +73,11 @@ export const AuthModal: React.FC = () => {
     }
   }, [user, isAuthModalVisible, closeAuthModal]);
 
-  useEffect(() => {
-    if (isAuthModalVisible) {
-      setMode(authModalInitialTab);
-      setErrorMsg('');
-    }
-  }, [isAuthModalVisible, authModalInitialTab]);
-
-  useEffect(() => {
-    if (!googleResponse) return;
-    if (googleResponse.type === 'success') {
-      const accessToken = googleResponse.authentication?.accessToken;
-      const idToken = googleResponse.params?.id_token;
-      if (!accessToken && !idToken) {
-        setErrorMsg('Không nhận được token xác thực từ Google.');
-        return;
-      }
-      setSubmitting(true);
-      void loginWithGoogle({ accessToken, idToken })
-        .then((res) => {
-          if (!res.ok && res.error) setErrorMsg(res.error);
-        })
-        .finally(() => setSubmitting(false));
-    } else if (googleResponse.type === 'error') {
-      setErrorMsg('Đăng nhập Google thất bại. Vui lòng thử lại.');
-    }
-  }, [googleResponse, loginWithGoogle]);
 
   const handleGooglePress = async () => {
     if (submitting || isLoading) return;
     setErrorMsg('');
 
-    // Trên điện thoại: làm đúng chuẩn như medicare-plus — lấy exp:// từ Constants.hostUri và mở bằng Linking.openURL
     if (Platform.OS !== 'web' && SUPABASE_URL) {
       try {
         setSubmitting(true);
@@ -120,7 +85,6 @@ export const AuthModal: React.FC = () => {
         const codeVerifier = Array.from(randomBytes)
           .map((b) => b.toString(16).padStart(2, '0'))
           .join('');
-        await AsyncStorage.setItem(PKCE_VERIFIER_KEY, codeVerifier);
 
         const digestB64 = await Crypto.digestStringAsync(
           Crypto.CryptoDigestAlgorithm.SHA256,
@@ -132,22 +96,16 @@ export const AuthModal: React.FC = () => {
           .replace(/\//g, '_')
           .replace(/=+$/, '');
 
-        let redirectUri = AuthSession.makeRedirectUri({ path: 'auth/callback' });
-        const scriptUrl: string | undefined = NativeModules.SourceCode?.scriptURL;
-        const metroMatch = scriptUrl ? /^https?:\/\/([^/]+)/i.exec(scriptUrl) : null;
-        if (metroMatch && !metroMatch[1].startsWith('localhost')) {
-          redirectUri = `exp://${metroMatch[1]}/--/auth/callback`;
-        } else {
-          const initialUrl = await Linking.getInitialURL();
-          if (initialUrl && initialUrl.startsWith('exp://')) {
-            const base = initialUrl.replace(/\/+$/, '').split('/--/')[0];
-            redirectUri = `${base}/--/auth/callback`;
-          }
-        }
-
+        const redirectUri = AuthSession.makeRedirectUri({ scheme: 'vivuai', path: 'auth/callback' });
+        if (!SUPABASE_URL.startsWith('https://')) throw new Error();
         const authUrl = `${SUPABASE_URL}/auth/v1/authorize?provider=google&code_challenge=${encodeURIComponent(codeChallenge)}&code_challenge_method=s256&redirect_to=${encodeURIComponent(redirectUri)}`;
-        closeAuthModal();
-        await Linking.openURL(authUrl);
+        const response = await WebBrowser.openAuthSessionAsync(authUrl, redirectUri);
+        if (response.type !== 'success') return;
+        if (response.url.split('?')[0] !== redirectUri) throw new Error();
+        const authCode = new URL(response.url).searchParams.get('code');
+        if (!authCode) throw new Error();
+        const result = await loginWithGoogle({authCode, codeVerifier, otp});
+        if (!result.ok && result.error) setErrorMsg(result.error);
       } catch {
         setErrorMsg(
           isVietnamese
@@ -168,7 +126,24 @@ export const AuthModal: React.FC = () => {
       );
       return;
     }
-    await promptGoogleAsync();
+    setSubmitting(true);
+    try {
+      const response = await promptGoogleAsync();
+      if (response.type === 'success') {
+        let idToken = response.params.id_token || response.authentication?.idToken;
+        if (!idToken && response.params.code && googleRequest?.codeVerifier) {
+          const exchanged = await AuthSession.exchangeCodeAsync({
+            clientId: googleRequest.clientId, redirectUri: googleRequest.redirectUri,
+            code: response.params.code, extraParams: {code_verifier: googleRequest.codeVerifier},
+          }, Google.discovery);
+          idToken = exchanged.idToken;
+        }
+        if (!idToken) return setErrorMsg('Không nhận được mã xác thực Google.');
+        const result = await loginWithGoogle({idToken, otp});
+        if (!result.ok && result.error) setErrorMsg(result.error);
+      } else if (response.type === 'error') setErrorMsg('Đăng nhập Google thất bại.');
+    } catch { setErrorMsg('Không thể đăng nhập Google.'); }
+    finally { setSubmitting(false); }
   };
 
   const handleSubmit = async () => {
@@ -178,7 +153,7 @@ export const AuthModal: React.FC = () => {
     setErrorMsg('');
 
     if (mode === 'login') {
-      const res = await login(email, password);
+      const res = await login(email, password, otp);
       if (!res.ok && res.error) {
         setErrorMsg(res.error);
       }
@@ -396,7 +371,7 @@ export const AuthModal: React.FC = () => {
                     <Ionicons name="lock-closed-outline" size={17} color={theme.textSub} />
                     <TextInput
                       style={[styles.input, { color: theme.inputText }]}
-                      placeholder={isVietnamese ? 'Tối thiểu 6 ký tự' : 'At least 6 characters'}
+                      placeholder={mode === 'register' ? (isVietnamese ? 'Tối thiểu 8 ký tự' : 'At least 8 characters') : (isVietnamese ? 'Nhập mật khẩu' : 'Enter password')}
                       placeholderTextColor={theme.textSub}
                       secureTextEntry={!showPassword}
                       value={password}
@@ -411,6 +386,13 @@ export const AuthModal: React.FC = () => {
                     </TouchableOpacity>
                   </View>
                 </View>
+              )}
+
+              {mode === 'login' && (
+                <TextInput style={[styles.inputGroup, {color:theme.text, paddingVertical:10}]}
+                  placeholder={isVietnamese ? 'Mã xác thực admin (nếu đã bật)' : 'Admin code (if enabled)'}
+                  placeholderTextColor={theme.textSub} keyboardType="number-pad" maxLength={6}
+                  autoComplete="one-time-code" value={otp} onChangeText={setOtp} />
               )}
 
               {mode === 'register' && (

@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import { copyText, exportTrip } from '../services/exportFiles';
+import { API_BASE_URL } from '../services/api';
+import { StopEditor, TripTools } from '../components/TripTools';
+import React, { useState } from 'react';
 import {
   Image,
   Linking,
   Modal,
-  Platform,
   ScrollView,
   Share,
   StyleSheet,
@@ -45,10 +47,10 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
   const { places } = usePlaces();
   const {
     plan,
-    savedItineraries,
+    savedItineraries, savedItineraryId, shareTrip, syncState, retrySync,
     openSavedItinerary,
     saveCurrentPlan,
-    clearPlan,
+    clearPlan, deleteSavedItinerary, setExtraCost,
     moveItem,
     removeItem,
     addPlaceToDay,
@@ -58,28 +60,28 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
 
   const [activeDayIndex, setActiveDayIndex] = useState(0);
   const [addOpen, setAddOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [splitOpen, setSplitOpen] = useState(false);
   const [carbonOpen, setCarbonOpen] = useState(false);
-  const [splitPeople, setSplitPeople] = useState<number>(plan?.params.people ?? 2);
-  const [extraCostInput, setExtraCostInput] = useState('');
-
-  useEffect(() => {
-    if (plan?.params.people) {
-      setSplitPeople(Math.max(1, plan.params.people));
-    }
-  }, [plan?.params.people]);
+  const [splitOverride, setSplitOverride] = useState<number | null>(null);
+  const splitPeople = splitOverride ?? plan?.params.people ?? 2;
+  const extraCostInput = plan?.extraCost ? String(plan.extraCost) : '';
+  const setExtraCostInput = (text:string) => {
+    const n = Number(text.replace(/\D/g,''));
+    if (n <= 2147483647) setExtraCost(n);
+  };
 
   // ---------- TRẠNG THÁI RỖNG ----------
   if (!plan) {
     return (
-      <View style={[styles.container, styles.emptyWrap, { backgroundColor: theme.bg }]}>
+      <ScrollView style={{ backgroundColor: theme.bg }} contentContainerStyle={[styles.emptyWrap, { flexGrow: 1 }]}>
         <View style={[styles.emptyIcon, { backgroundColor: theme.blueLight }]}>
           <Ionicons name="map-outline" size={52} color={theme.primaryLight} />
         </View>
-        <Text style={[styles.emptyTitle, { color: theme.text }]}>{t('itin_empty_title')}</Text>
+        <Text style={[styles.emptyTitle, { color: theme.text }]}>{savedItineraries.length ? isVietnamese ? 'Lịch trình đã lưu' : 'Saved trips' : t('itin_empty_title')}</Text>
         <Text style={[styles.emptyDesc, { color: theme.textMuted }]}>
-          {t('itin_empty_desc')}
+          {savedItineraries.length ? isVietnamese ? 'Chọn chuyến đi để tiếp tục hoặc tạo lịch trình mới.' : 'Open a saved trip or start another one.' : t('itin_empty_desc')}
         </Text>
         <ScalePress
           style={[styles.emptyBtn, { backgroundColor: theme.primary }]}
@@ -88,17 +90,20 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
           <Ionicons name="sparkles" size={16} color="#fff" />
           <Text style={styles.emptyBtnText}>{t('itin_empty_btn')}</Text>
         </ScalePress>
+        {syncState === 'offline' && <TouchableOpacity onPress={() => void retrySync()} style={{ padding: 10 }}>
+          <Text style={{ color: theme.secondary }}>{isVietnamese ? 'Đang xem dữ liệu trên máy · Thử lại' : 'Local data · Retry'}</Text>
+        </TouchableOpacity>}
         {savedItineraries.map((saved) => (
           <ScalePress
             key={saved.id}
             style={{ width: '100%', maxWidth: 420, marginTop: 10, padding: 14, borderRadius: 14, backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border }}
-            onPress={() => openSavedItinerary(saved.id)}
+            onPress={() => { setSplitOverride(null); setActiveDayIndex(0); openSavedItinerary(saved.id); }}
           >
             <Text style={{ color: theme.text, fontWeight: '700' }}>{saved.title}</Text>
-            <Text style={{ color: theme.textMuted, fontSize: 12, marginTop: 4 }}>{saved.days} {t('itin_days')} · {formatCurrency(saved.total_cost)}</Text>
+            <Text style={{ color: theme.textMuted, fontSize: 12, marginTop: 4 }}>{saved.start_date ? saved.start_date + ' · ' : ''}{saved.days} {t('itin_days')} · {formatCurrency(saved.total_cost + (saved.extra_cost ?? 0))}</Text>
           </ScalePress>
         ))}
-      </View>
+      </ScrollView>
     );
   }
 
@@ -107,8 +112,10 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
   const dayCost = day.items.reduce((s, it) => s + it.est_cost, 0);
   const totalCost = plan.days.reduce((s, d) => s + d.items.reduce((a, it) => a + it.est_cost, 0), 0);
   const budget = plan.params.budget;
-  const ratio = budget > 0 ? totalCost / budget : 0;
-  const over = totalCost > budget;
+  const parsedExtraCost = Math.max(0, parseInt(extraCostInput.replace(/[^\d]/g, ''), 10) || 0);
+  const grandTotalCost = totalCost + parsedExtraCost;
+  const ratio = budget > 0 ? grandTotalCost / budget : Number(grandTotalCost > 0);
+  const over = grandTotalCost > budget;
   const barColor = over ? theme.rose : ratio > 0.85 ? theme.amber : theme.emerald;
 
   const openMaps = (item?: ItineraryItem) => {
@@ -185,13 +192,20 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
     .sort((a, b) => Number(b.area === day.area) - Number(a.area === day.area));
 
   // Kiểm tra cảnh báo lịch trình bất hợp lý (Tính năng 4)
-  const warnings = inspectSchedule(day, totalCost, budget, isVietnamese);
+  const warnings = inspectSchedule(day, grandTotalCost, budget, isVietnamese);
   const hasHoursConflict = warnings.some((w) => w.type === 'hours');
-  const parsedExtraCost = Math.max(0, parseInt(extraCostInput.replace(/[^\d]/g, ''), 10) || 0);
-  const grandTotalCost = totalCost + parsedExtraCost;
   const activeSplitPeople = Math.max(1, splitPeople);
   const perPersonCost = Math.ceil(grandTotalCost / activeSplitPeople);
-  const shareUrl = `https://vivuai.vn/plan/DN-HA-${plan.params.days}N${activeSplitPeople}P`;
+  const savedTrip = savedItineraries.find(t => t.id === savedItineraryId);
+  const shareKey = savedTrip?.share_key;
+  const shareUrl = shareKey ? (savedTrip?.share_base || API_BASE_URL) + '/itineraries/shared/' + shareKey : '';
+  const changeSharing = async () => {
+    if (!savedItineraryId) { await handleSave(); return; }
+    setSharing(true);
+    try { await shareTrip(savedItineraryId, !shareKey); }
+    catch (error) { Alert.alert(isVietnamese ? 'Chia sẻ thất bại' : 'Sharing failed', String(error)); }
+    finally { setSharing(false); }
+  };
 
   // Tạo nội dung chia sẻ lịch trình (Tính năng 5)
   const buildShareText = (): string => {
@@ -199,6 +213,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
       `🌴 LỊCH TRÌNH DU LỊCH ĐÀ NẴNG - HỘI AN (${plan.params.days} NGÀY • ${activeSplitPeople} NGƯỜI)`,
       `💰 Chi phí lịch trình: ${formatCurrency(totalCost)} / Ngân sách ${formatCurrency(budget)}`,
     ];
+    if (plan.params.startDate) lines.push("Ngày đi · " + plan.params.startDate);
     if (parsedExtraCost > 0) {
       lines.push(`🏨 Chi phí chung phát sinh (khách sạn, thuê xe...): ${formatCurrency(parsedExtraCost)}`);
       lines.push(`🧾 Tổng chi phí nhóm: ${formatCurrency(grandTotalCost)}`);
@@ -216,7 +231,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
         );
       });
     });
-    lines.push(`\n🔗 Xem bản đồ & lịch trình trên Vivu AI: ${shareUrl}`);
+    if (shareUrl) lines.push(`\n🔗 Xem bản đồ & lịch trình trên Vivu AI: ${shareUrl}`);
     return lines.join('\n');
   };
 
@@ -247,8 +262,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
     ].join('\n');
 
     try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(lines);
+      if (await copyText(lines)) {
         Alert.alert(
           isVietnamese ? 'Đã sao chép!' : 'Copied!',
           isVietnamese
@@ -269,7 +283,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
       await Share.share({
         title: 'Lịch trình du lịch Đà Nẵng - Hội An (Vivu AI)',
         message: text,
-        url: shareUrl,
+        url: shareUrl || undefined,
       });
     } catch {
       Alert.alert('Thông báo', 'Không thể mở hộp thoại chia sẻ trên thiết bị này.');
@@ -279,11 +293,10 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
   const handleCopyShare = async () => {
     const text = buildShareText();
     try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
+      if (await copyText(text)) {
         Alert.alert(
           'Đã sao chép!',
-          'Toàn bộ lịch trình và link chia sẻ đã được lưu vào Clipboard. Bạn có thể dán ngay vào nhóm Zalo / Messenger.'
+          'Nội dung lịch trình đã được lưu vào Clipboard. Bạn có thể dán ngay vào nhóm Zalo / Messenger.'
         );
         return;
       }
@@ -293,15 +306,9 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
     Alert.alert('Nội dung chia sẻ', text);
   };
 
-  const handlePrintPdf = () => {
-    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.print === 'function') {
-      window.print();
-    } else {
-      Alert.alert(
-        'Xuất bản in / PDF',
-        'Đã chuẩn bị bản tóm tắt lịch trình PDF. Bạn có thể chọn "Chia sẻ qua App" để lưu hoặc gửi file.'
-      );
-    }
+  const handlePrintPdf = async () => {
+    try { await exportTrip(buildShareText()); }
+    catch (e) { Alert.alert('PDF', e instanceof Error ? e.message : 'Không thể xuất PDF.'); }
   };
 
   return (
@@ -322,7 +329,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
             <View style={[styles.statusPill, { backgroundColor: over ? theme.roseLight : theme.emeraldLight }]}>
               <Ionicons name={over ? 'warning' : 'checkmark-circle'} size={13} color={over ? theme.rose : theme.emerald} />
               <Text style={[styles.statusPillText, { color: over ? theme.rose : theme.emerald }]}>
-                {over ? `${t('itin_over')} ${formatShortMoney(totalCost - budget)}` : `${t('itin_left')} ${formatShortMoney(budget - totalCost)}`}
+                {over ? `${t('itin_over')} ${formatShortMoney(grandTotalCost - budget)}` : `${t('itin_left')} ${formatShortMoney(budget - grandTotalCost)}`}
               </Text>
             </View>
             <TouchableOpacity
@@ -405,7 +412,10 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
       </View>
 
       {/* TIMELINE */}
-      <ScrollView contentContainerStyle={styles.timelineScroll} showsVerticalScrollIndicator={false}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.timelineScroll} showsVerticalScrollIndicator={false}>
+        {plan.fallback && <Text style={{ color: theme.secondary, marginBottom: 10 }}>{isVietnamese ? 'Gemini chưa trả được kết quả. Lịch trình này dùng thuật toán gợi ý dự phòng.' : 'Gemini was unavailable. This plan uses local recommendations.'}</Text>}
+        {!!savedItineraryId && <TouchableOpacity style={{alignSelf:'flex-start', paddingVertical:8}} onPress={clearPlan}><Text style={{color:theme.primaryLight}}>‹ {isVietnamese?'Lịch trình đã lưu':'Saved trips'}</Text></TouchableOpacity>}
+        <TripTools dayIndex={dayIndex} navigate={openMaps} />
         <PlacesMap route places={day.items.map(item => places.find(p => p.id === item.place_id) ?? item.place).filter((p): p is Place => !!p)} />
         {/* Công cụ chỉnh sửa ngày */}
         <View style={styles.toolRow}>
@@ -726,6 +736,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                       <Ionicons name="chevron-forward" size={16} color={theme.textSub} />
                     </TouchableOpacity>
 
+                    <StopEditor dayIndex={dayIndex} index={index} />
                     <View style={[styles.cardFooter, { borderTopColor: theme.border }]}>
                       <Text style={{ fontSize: 10, color: theme.textSub }}>
                         {t('itin_est_cost')}{' '}
@@ -768,11 +779,15 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
           style={[styles.iconBtn, { backgroundColor: theme.roseLight, borderColor: theme.rose }]}
           onPress={() =>
             Alert.alert(
-              isVietnamese ? 'Xóa lịch trình' : 'Clear itinerary',
-              isVietnamese ? 'Xóa toàn bộ lịch trình hiện tại?' : 'Clear the entire current itinerary?',
+              isVietnamese ? 'Xóa lịch trình' : 'Delete itinerary',
+              savedItineraryId ? (isVietnamese ? 'Xóa vĩnh viễn bản đã lưu và vô hiệu hóa liên kết chia sẻ?' : 'Permanently delete this saved trip and revoke its link?') : (isVietnamese ? 'Xóa bản nháp này?' : 'Delete this draft?'),
               [
                 { text: isVietnamese ? 'Hủy' : 'Cancel', style: 'cancel' },
-                { text: isVietnamese ? 'Xóa' : 'Clear', style: 'destructive', onPress: clearPlan },
+                { text: isVietnamese ? 'Xóa' : 'Delete', style: 'destructive', onPress: async () => {
+                  if (!savedItineraryId) return clearPlan();
+                  try { await deleteSavedItinerary(savedItineraryId); }
+                  catch (e) { Alert.alert(isVietnamese ? 'Chưa xóa được' : 'Delete failed',String(e)); }
+                } },
               ]
             )
           }
@@ -823,7 +838,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
         </View>
       </Modal>
 
-      <CarbonPrintModal
+      {carbonOpen && <CarbonPrintModal
         visible={carbonOpen}
         day={day}
         dayCost={dayCost}
@@ -832,7 +847,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
         perPersonCost={perPersonCost}
         onAddPlace={() => setAddOpen(true)}
         onClose={() => setCarbonOpen(false)}
-      />
+      />}
 
       {/* MODAL CHIA TIỀN NHÓM THEO ĐẦU NGƯỜI */}
       <Modal visible={splitOpen} transparent animationType="slide" onRequestClose={() => setSplitOpen(false)}>
@@ -884,7 +899,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                   <TouchableOpacity
                     style={[styles.stepperCircle, { backgroundColor: theme.surface, borderColor: theme.border }]}
-                    onPress={() => setSplitPeople((p) => Math.max(1, p - 1))}
+                    onPress={() => setSplitOverride(Math.max(1, splitPeople - 1))}
                   >
                     <Ionicons name="remove" size={16} color={theme.text} />
                   </TouchableOpacity>
@@ -893,7 +908,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                   </Text>
                   <TouchableOpacity
                     style={[styles.stepperCircle, { backgroundColor: theme.primary, borderColor: theme.primary }]}
-                    onPress={() => setSplitPeople((p) => Math.min(50, p + 1))}
+                    onPress={() => setSplitOverride(Math.min(50, splitPeople + 1))}
                   >
                     <Ionicons name="add" size={16} color="#fff" />
                   </TouchableOpacity>
@@ -1109,12 +1124,16 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                     style={{ fontSize: 10, color: theme.accent, flex: 1, fontWeight: '600' }}
                     numberOfLines={1}
                   >
-                    {shareUrl}
+                    {shareUrl || (isVietnamese ? "Chỉ chia sẻ văn bản" : "Text only")}
                   </Text>
                 </View>
               </View>
 
-              {/* Các nút hành động chia sẻ */}
+              <Text style={{ color: theme.textMuted, fontSize: 12 }}>{isVietnamese ? 'Ai có liên kết đều xem được ngày, giờ và điểm dừng đã đồng bộ. Liên kết hết hạn sau 7 ngày và có thể thu hồi sớm.' : 'Anyone with the link can view synced dates, times and stops. Links expire after 7 days and can be revoked earlier.'}</Text>
+              {/^http:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(shareUrl) && <Text style={{color:theme.secondary,fontSize:12}}>{isVietnamese?'Liên kết nội bộ. Người nhận cần truy cập được cùng mạng Wi-Fi.':'Local link. The recipient needs access to this Wi-Fi network.'}</Text>}
+              <TouchableOpacity disabled={sharing || (!shareKey && !!savedItineraryId && syncState !== 'ok')} onPress={changeSharing}>
+                <Text style={{ color: theme.primaryLight, fontWeight: '700', padding: 8 }}>{sharing ? '…' : !savedItineraryId ? isVietnamese ? 'Lưu trước khi tạo liên kết' : 'Save to enable links' : shareKey ? isVietnamese ? 'Thu hồi liên kết' : 'Revoke link' : isVietnamese ? 'Tạo liên kết chỉ xem' : 'Create view-only link'}</Text>
+              </TouchableOpacity>
               <View style={{ gap: 8 }}>
                 <TouchableOpacity
                   style={[styles.shareActionBtn, { backgroundColor: theme.primary }]}

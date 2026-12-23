@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -43,11 +43,7 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
   const [customImageUri, setCustomImageUri] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<VisionAnalysisResponse | null>(null);
 
-  useEffect(() => {
-    if (!customImageUri) {
-      setAnalysis(null);
-    }
-  }, [isVietnamese, customImageUri]);
+
 
   const sampleImages: Record<
     VisionSampleKey,
@@ -402,6 +398,8 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
             <View style={{ width: '90%', height: 12, borderRadius: 6, backgroundColor: theme.border, marginBottom: 14 }} />
             <View style={{ width: '100%', height: 58, borderRadius: 12, backgroundColor: theme.border }} />
           </PulseView>
+        ) : customImageUri && !analysis ? (
+          <Text style={{color:theme.textMuted,padding:14}}>{isVietnamese?'Chưa phân tích được ảnh. Hãy thử lại.':'Image analysis failed. Please try again.'}</Text>
         ) : (
           <FadeInView
               triggerKey={`${activeVisionSample}-${analysis?.title ?? ''}`}
@@ -412,6 +410,7 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
               { backgroundColor: theme.surface, borderColor: theme.border },
             ]}
           >
+            {analysis?.source !== 'gemini' && <Text style={{color:theme.secondary,marginBottom:8,fontSize:12}}>{customImageUri ? (isVietnamese?'Gemini chưa nhận diện được ảnh này.':'Gemini could not identify this photo.') : (isVietnamese?'Thông tin mẫu · Chọn ảnh thật để quét bằng AI':'Sample result · Choose a photo for AI analysis')}</Text>}
             <View style={styles.resultHeader}>
               <View style={[styles.categoryBadge, { backgroundColor: theme.blueLight }]}>
                 <Text style={[styles.categoryBadgeText, { color: theme.primaryLight }]}>

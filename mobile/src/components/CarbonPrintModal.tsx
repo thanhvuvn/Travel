@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -65,17 +65,17 @@ export const CarbonPrintModal: React.FC<CarbonPrintModalProps> = ({
   const stageWidth = Math.min(600, windowWidth - 24);
 
   const [printed, setPrinted] = useState(false);
-  const [reducedMotion, setReducedMotion] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(() => Platform.OS === 'web' && typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   const [focusedId, setFocusedId] = useState<string | null>(null);
 
-  const keyPressAnim = useRef(new Animated.Value(0)).current;
-  const feedAnim = useRef(new Animated.Value(0)).current;
+  const [keyPressAnim] = React.useState(() => new Animated.Value(0));
+  const [feedAnim] = React.useState(() => new Animated.Value(0));
 
   useEffect(() => {
     let mounted = true;
     AccessibilityInfo.isReduceMotionEnabled()
       .then((enabled) => {
-        if (mounted) setReducedMotion(enabled);
+        if (mounted && Platform.OS !== 'web') setReducedMotion(enabled);
       })
       .catch(() => {});
 
@@ -84,7 +84,6 @@ export const CarbonPrintModal: React.FC<CarbonPrintModalProps> = ({
     const onMq = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
     if (Platform.OS === 'web' && typeof window !== 'undefined' && window.matchMedia) {
       mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-      if (mq.matches) setReducedMotion(true);
       mq.addEventListener?.('change', onMq);
     }
     return () => {
@@ -96,7 +95,6 @@ export const CarbonPrintModal: React.FC<CarbonPrintModalProps> = ({
 
   useEffect(() => {
     if (visible) {
-      setPrinted(false);
       keyPressAnim.setValue(0);
       feedAnim.setValue(0);
     }

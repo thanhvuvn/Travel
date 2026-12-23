@@ -1,5 +1,6 @@
+import { CommunityProvider } from './src/context/CommunityContext';
 import React, { useEffect, useState } from 'react';
-import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -8,10 +9,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { AppDataProvider } from './src/context/AppDataContext';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { LanguageProvider, useLanguage } from './src/context/LanguageContext';
-import { PlacesProvider } from './src/context/PlacesContext';
+import { PlacesProvider, usePlaces } from './src/context/PlacesContext';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import { PearlBar, PearlQuickAction } from './src/components/PearlBar';
-import { TravelChat } from './src/components/TravelChat';
 import { FadeInView } from './src/components/AnimatedUI';
 import { AdminScreen } from './src/screens/AdminScreen';
 import { AuthModal } from './src/screens/AuthModal';
@@ -31,14 +31,17 @@ const ONBOARDING_KEY = 'vivu_onboarded_v1';
 function MainApp() {
   const { isDark, theme } = useTheme();
   const { isVietnamese } = useLanguage();
-  const { role, user, logout, openAuthModal } = useAuth();
+  const { role, user, logout, openAuthModal, isAuthModalVisible, authModalInitialTab } = useAuth();
 
+  const { refreshPlaces } = usePlaces();
   const [currentTab, setCurrentTab] = useState<MainTab>('home');
+  const [plannerVisited, setPlannerVisited] = useState(false);
   const [detailPlace, setDetailPlace] = useState<Place | null>(null);
   const [adminPreviewCustomerApp, setAdminPreviewCustomerApp] = useState(false);
   const [quickSuggestOpen, setQuickSuggestOpen] = useState(false);
 
   // null = đang đọc bộ nhớ, true = hiện onboarding, false = bỏ qua
+  const [replayIntro, setReplayIntro] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -57,6 +60,7 @@ function MainApp() {
 
   const goTab = (tab: MainTab) => {
     setDetailPlace(null);
+    if (tab === 'planner') setPlannerVisited(true);
     setCurrentTab(tab);
   };
 
@@ -91,7 +95,7 @@ function MainApp() {
     if (adminView) {
       return (
         <View style={styles.contentContainer}>
-          <AdminScreen onLogout={logout} onPreviewUserApp={() => setAdminPreviewCustomerApp(true)} />
+          <ThemeProvider storageKey="vivu.theme.admin"><AdminScreen onLogout={logout} onPreviewUserApp={() => { void refreshPlaces(); setAdminPreviewCustomerApp(true); }} /></ThemeProvider>
         </View>
       );
     }
@@ -111,7 +115,7 @@ function MainApp() {
           </View>
         )}
 
-        {detailPlace ? (
+        {detailPlace && (
           <FadeInView
             triggerKey={`detail-${detailPlace.id}`}
             duration={260}
@@ -125,45 +129,49 @@ function MainApp() {
               onGoItinerary={() => goTab('itinerary')}
             />
           </FadeInView>
-        ) : (
-          <>
-            <FadeInView
-              triggerKey={`tab-${currentTab}`}
-              duration={240}
-              slideOffset={10}
-              style={[styles.contentContainer, styles.floatingBarInset]}
-            >
-              {currentTab === 'home' && (
-                <HomeScreen
-                  onNavigateToPlanner={() => goTab('planner')}
-                  onNavigateToVision={() => goTab('vision')}
-                  onOpenPlace={setDetailPlace}
-                />
-              )}
-              {currentTab === 'planner' && <PlannerScreen onPlanGenerated={() => goTab('itinerary')} />}
-              {currentTab === 'itinerary' && (
-                <ItineraryScreen onNavigateToPlanner={() => goTab('planner')} onOpenPlace={setDetailPlace} />
-              )}
-              {currentTab === 'vision' && (
-                <VisionScreen onAddToItinerary={() => goTab('itinerary')} onGoPlanner={() => goTab('planner')} />
-              )}
-              {currentTab === 'profile' && (
-                <ProfileScreen
-                  onNavigateToAdmin={() => setAdminPreviewCustomerApp(false)}
-                  onOpenPlace={setDetailPlace}
-                  onShowOnboarding={() => setShowOnboarding(true)}
-                />
-              )}
-            </FadeInView>
-            <PearlBar
-              currentTab={currentTab}
-              onSelectTab={goTab}
-              onQuickAction={handlePearlQuickAction}
-            />
-          </>
         )}
-        <SuggestPlaceModal visible={quickSuggestOpen} onClose={() => setQuickSuggestOpen(false)} />
-        <TravelChat key={user?.id ?? 'guest'} launcherVisible={currentTab === 'home' && !detailPlace} onOpenPlace={setDetailPlace} onOpenItinerary={() => goTab('itinerary')} />
+        <View style={detailPlace ? styles.hidden : styles.contentContainer}>
+          <FadeInView
+            triggerKey={`tab-${currentTab}`}
+            duration={180}
+            slideOffset={5}
+            style={[styles.contentContainer, styles.floatingBarInset]}
+          >
+            {/* Keep scroll offsets and the draft in memory. Mount the planner only on first use. */}
+            <View style={currentTab === 'home' ? styles.contentContainer : styles.hidden}>
+              <HomeScreen
+                onNavigateToPlanner={() => goTab('planner')}
+                onOpenItinerary={() => goTab('itinerary')}
+                onNavigateToVision={() => goTab('vision')}
+                onOpenPlace={setDetailPlace}
+              />
+            </View>
+            {plannerVisited && (
+              <View style={currentTab === 'planner' ? styles.contentContainer : styles.hidden}>
+                <PlannerScreen key={user?.id ?? 'guest'} onPlanGenerated={() => goTab('itinerary')} />
+              </View>
+            )}
+            {currentTab === 'itinerary' && (
+              <ItineraryScreen onNavigateToPlanner={() => goTab('planner')} onOpenPlace={setDetailPlace} />
+            )}
+            {currentTab === 'vision' && (
+              <VisionScreen key={isVietnamese ? "vi" : "en"} onAddToItinerary={() => goTab('itinerary')} onGoPlanner={() => goTab('planner')} />
+            )}
+            {currentTab === 'profile' && (
+              <ProfileScreen
+                onNavigateToAdmin={() => setAdminPreviewCustomerApp(false)}
+                onOpenPlace={setDetailPlace}
+                onShowOnboarding={() => setReplayIntro(true)}
+              />
+            )}
+          </FadeInView>
+          <PearlBar
+            currentTab={currentTab}
+            onSelectTab={goTab}
+            onQuickAction={handlePearlQuickAction}
+          />
+        </View>
+        {quickSuggestOpen && <SuggestPlaceModal visible onClose={() => setQuickSuggestOpen(false)} />}
       </>
     );
   };
@@ -175,14 +183,21 @@ function MainApp() {
           styles.safeArea,
           {
             backgroundColor: theme.bg,
-            maxWidth: Platform.OS === 'web' ? (adminView ? 960 : 520) : undefined,
+            maxWidth: Platform.OS === 'web' ? (adminView ? 1440 : 520) : undefined,
           },
         ]}
         edges={['top']}
       >
         <StatusBar style={isDark ? 'light' : 'dark'} />
         {renderBody()}
-        <AuthModal />
+        {replayIntro && (
+          <Modal animationType="fade" onRequestClose={() => setReplayIntro(false)}>
+            <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.bg, alignSelf: 'center', maxWidth: 520 }]}>
+              <Onboarding onFinish={() => setReplayIntro(false)} />
+            </SafeAreaView>
+          </Modal>
+        )}
+        {isAuthModalVisible && <AuthModal key={authModalInitialTab} />}
       </SafeAreaView>
     </View>
   );
@@ -195,9 +210,9 @@ export default function App() {
         <LanguageProvider>
           <AuthProvider>
             <PlacesProvider>
-              <AppDataProvider>
+              <CommunityProvider><AppDataProvider>
                 <MainApp />
-              </AppDataProvider>
+              </AppDataProvider></CommunityProvider>
             </PlacesProvider>
           </AuthProvider>
         </LanguageProvider>
@@ -210,6 +225,7 @@ const styles = StyleSheet.create({
   outerContainer: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   safeArea: { flex: 1, width: '100%' },
   contentContainer: { flex: 1 },
+  hidden: { display: 'none' },
   floatingBarInset: { paddingBottom: 76 },
   adminBanner: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 6 },
   adminBannerInfo: { flexDirection: 'row', alignItems: 'center', gap: 6 },

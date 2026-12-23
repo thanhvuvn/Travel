@@ -1,3 +1,6 @@
+import { useCommunity } from '../context/CommunityContext';
+import { Chips, SwipeChoice, TripCountdown, useLocalList } from '../components/DiscoverTools';
+import { parseTimeRange } from '../utils/scheduleValidator';
 import React, { useEffect, useState } from 'react';
 import {
   Image,
@@ -16,30 +19,42 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { usePlaces } from '../context/PlacesContext';
 import { useTheme } from '../context/ThemeContext';
+import { TravelChat } from '../components/TravelChat';
 import { FadeInView, ScalePress } from '../components/AnimatedUI';
-import { Area, Category, Place, WeatherCondition, WeatherInfo } from '../types';
+import { Area, Category, Place, WeatherInfo } from '../types';
 import { fetchWeatherAtCoords } from '../services/weatherService';
 import { Alert } from '../utils/dialog';
 import { calculateHaversineDistance, formatDistance, useUserLocation } from '../utils/distance';
 import { formatCurrency } from '../utils/format';
 import { MOCK_TRAVEL_EVENTS } from '../data/mockEvents';
 import { MOCK_SPECIALTIES, SpecialtyDish } from '../data/mockSpecialties';
-import { MOCK_WEATHER_DATA, LOCAL_TIMING_TIPS } from '../data/mockWeather';
+import { MOCK_WEATHER_DATA } from '../data/mockWeather';
 import { SuggestPlaceModal } from './SuggestPlaceModal';
 import { PlacesMap } from '../components/PlacesMap';
 import { GlassWeatherCard } from '../components/GlassWeatherCard';
 
+// Inspired by Uiverse's colored cards (kamehame-ha/chilly-snake-91).
+const eventColors = [
+  { light: '#FFF1E8', dark: '#39252A', ink: '#A33B15', nightInk: '#FFB690' },
+  { light: '#EDEBFF', dark: '#27254B', ink: '#5541B4', nightInk: '#C4B9FF' },
+  { light: '#DDF6F2', dark: '#103337', ink: '#006B60', nightInk: '#75E5D2' },
+];
+
+const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/đ/g,'d').trim();
 interface HomeScreenProps {
+  onOpenItinerary: () => void;
   onNavigateToPlanner: () => void;
   onNavigateToVision?: () => void;
   onOpenPlace: (place: Place) => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
+  onOpenItinerary,
   onNavigateToPlanner,
   onNavigateToVision,
   onOpenPlace,
 }) => {
+  const { unread,entries,read } = useCommunity();
   const { theme } = useTheme();
   const { isVietnamese, t } = useLanguage();
   const { user, openAuthModal } = useAuth();
@@ -61,6 +76,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [selectedArea, setSelectedArea] = useState<Area | 'all'>('danang');
   const [selectedCategory, setSelectedCategory] = useState<Category>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const history = useLocalList('search');
+  const [focused, setFocused] = useState(false);
+  const [filters, setFilters] = useState<number[]>([]);
+  const [skip, setSkip] = useState(0);
+  const remember = (value: string) => {
+    if (value.trim()) history.save([value.trim(), ...history.list.filter(x => fold(x) !== fold(value))].slice(0,6));
+    setFocused(false);
+  };
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [selectedDish, setSelectedDish] = useState<SpecialtyDish | null>(null);
   const { coords: userCoords, isLiveGps, refreshLocation } = useUserLocation();
@@ -101,7 +124,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     : isLiveWeather && liveWeather
     ? liveWeather[activeWeatherArea]
     : MOCK_WEATHER_DATA[activeWeatherArea][weatherCondition];
-  const displayCondition = currentWeather.condition;
+  const temperature = Math.round(currentWeather.temp) + '°C';
+  const shortcuts = [
+    {
+      key: 'weather',
+      icon: currentWeather.condition === 'rainy' ? 'rainy-outline' : currentWeather.condition === 'sunny' ? 'sunny-outline' : 'partly-sunny-outline',
+      label: temperature,
+      hint: (isVietnamese ? 'Thời tiết ' : 'Weather ') + temperature,
+    },
+    { key: 'events', icon: 'calendar-outline', label: isVietnamese ? 'Sự kiện' : 'Events', hint: t('home_events_title') },
+    { key: 'food', icon: 'restaurant-outline', label: isVietnamese ? 'Đặc sản' : 'Cuisine', hint: t('home_food_title') },
+  ] as const;
+  const [panel, setPanel] = useState<typeof shortcuts[number]['key'] | null>(null);
 
   const handleSuggest = () => {
     if (!user) {
@@ -144,16 +178,35 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     toggleFavorite(placeId);
   };
 
-  const filteredPlaces = places.filter((place) => {
-    if (!place.is_active) return false;
-    const q = searchQuery.toLowerCase();
-    const matchArea = selectedArea === 'all' || place.area === selectedArea;
-    const matchCategory = selectedCategory === 'all' || place.category === selectedCategory;
-    const matchSearch =
-      place.name.toLowerCase().includes(q) || place.tags.some((t) => t.toLowerCase().includes(q));
-    return matchArea && matchCategory && matchSearch;
+  const labels = isVietnamese ? ['Đang mở', '≤ 100.000đ', '★ 4.5+', 'Gần nhất', 'Giá thấp', 'Dành cho bạn'] :
+    ['Open now','≤ 100,000đ','★ 4.5+','Nearest','Lowest price','For you'];
+  const q = fold(searchQuery);
+  const [now, setNow] = useState(() => new Date(Date.now() + 7 * 3600000));
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date(Date.now() + 7 * 3600000)), 60000);
+    return () => clearInterval(timer);
+  }, []);
+  const minutes = now.getUTCHours()*60 + now.getUTCMinutes();
+  const liked = new Set(places.filter(p => isFavorite(p.id)).map(p => p.category));
+  const distance = (p: Place) => calculateHaversineDistance(userCoords.lat,userCoords.lng,p.lat,p.lng);
+  const score = (p: Place) => p.rating + Number(liked.has(p.category))*2 + Number(weatherCondition === 'rainy' && p.weather_suitability === 'indoor')*3;
+  const matches = places.filter(p => p.is_active && fold([p.name,p.type,...p.tags].join(' ')).includes(q));
+  const filteredPlaces = matches.filter(p => {
+    if (selectedArea !== 'all' && p.area !== selectedArea || selectedCategory !== 'all' && p.category !== selectedCategory) return false;
+    if (filters.includes(1) && p.avg_cost > 100000 || filters.includes(2) && p.rating < 4.5) return false;
+    if (filters.includes(0)) {
+      const span = parseTimeRange(p.open_hours);
+      if (!span) return /24\/7|cả ngày/i.test(p.open_hours);
+      const [a,b] = span;
+      return a < b ? minutes >= a && minutes < b : minutes >= a || minutes < b;
+    }
+    return true;
   });
-
+  if (filters.includes(3) && isLiveGps) filteredPlaces.sort((a,b) => distance(a)-distance(b));
+  if (filters.includes(4)) filteredPlaces.sort((a,b) => a.avg_cost-b.avg_cost);
+  if (filters.includes(5)) filteredPlaces.sort((a,b) => score(b)-score(a));
+  const choices = filteredPlaces.filter(p => !isFavorite(p.id));
+  const choice = choices[skip % choices.length];
   const nearbyPlaces = places
     .filter((p) => p.is_active)
     .map((p) => ({
@@ -166,6 +219,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   return (
     <View style={[styles.container, { backgroundColor: theme.bg }]}>
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
@@ -177,7 +231,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           />
         }
       >
-        <PlacesMap places={places} />
+        <View style={styles.quickActions}>
+          <View style={{ flex: 1 }}><PlacesMap places={places} /></View>
+          <TravelChat key={user?.id ?? 'guest'} onOpenPlace={onOpenPlace} onOpenItinerary={onOpenItinerary} />
+        </View>
         {isLoading && (
           <Text style={{ color: theme.text, padding: 12 }}>
             {isVietnamese ? 'Đang tải địa điểm...' : 'Loading places...'}
@@ -235,6 +292,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               placeholder={t('home_search_placeholder')}
               placeholderTextColor="#94A3B8"
               value={searchQuery}
+              onFocus={() => { setFocused(true); setPanel(null); }}
+              onSubmitEditing={() => remember(searchQuery)}
+              maxLength={80}
               onChangeText={setSearchQuery}
             />
             {searchQuery.length > 0 && (
@@ -245,184 +305,200 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </View>
         </View>
 
-        {/* WIDGET THỜI TIẾT KÍNH MỜ (GLASS WEATHER) & GỢI Ý THÔNG MINH */}
-        <GlassWeatherCard
-          weather={currentWeather}
-          locationLabel={
-            usingGpsWeather
-              ? isVietnamese
-                ? '📍 Vị trí GPS của bạn'
-                : '📍 Your GPS Location'
-              : activeWeatherArea === 'danang'
-              ? isVietnamese
-                ? 'Đà Nẵng'
-                : 'Da Nang'
-              : isVietnamese
-              ? 'Hội An'
-              : 'Hoi An'
-          }
-          isLive={usingGpsWeather || isLiveWeather}
-          onRefresh={handleRefresh}
-        />
-
-        {/* SECTION SỰ KIỆN & MÙA LỄ HỘI NỔI BẬT */}
-        <View style={{ marginTop: 12 }}>
-          <View style={[styles.sectionHeader, { marginTop: 4, marginBottom: 8 }]}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Ionicons name="calendar-outline" size={15} color={theme.accent} />
-              <Text style={[styles.sectionTitle, { color: theme.text }]}>
-                {t('home_events_title')}
-              </Text>
-            </View>
-            <Text style={[styles.sectionCount, { color: theme.accent, fontWeight: '700' }]}>
-              {t('home_events_live')}
-            </Text>
-          </View>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ paddingHorizontal: 16, gap: 10 }}
-          >
-            {MOCK_TRAVEL_EVENTS.map((ev) => (
+        {focused && <View style={{ marginHorizontal: 16 }}>
+          <Chips choices={q ? [...new Set(matches.slice(0,4).map(p => p.name))] : history.list}
+            pick={value => { setSearchQuery(value); setSelectedArea('all'); setSelectedCategory('all'); setFilters([]); remember(value); }} />
+          <TouchableOpacity onPress={() => { if (!q) history.save([]); setFocused(false); }}>
+            <Text style={{ color: theme.textMuted, fontSize: 12, paddingVertical: 5 }}>{q || !history.list.length ? (isVietnamese ? 'Đóng' : 'Close') : isVietnamese ? 'Xóa lịch sử' : 'Clear history'}</Text>
+          </TouchableOpacity>
+        </View>}
+        {!!unread && <TouchableOpacity style={{marginHorizontal:16,padding:12,borderRadius:14,backgroundColor:theme.blueLight}} onPress={() => {
+          Alert.alert(isVietnamese?'Thông báo đóng góp':'Contributions',entries.slice(0,5).map(e=>e.name+' · '+(isVietnamese ? ({approved:'Đã duyệt',pending:'Chờ duyệt',rejected:'Từ chối',open:'Đang xử lý',dismissed:'Bác bỏ',closed_confirmed:'Đã xác nhận'} as Record<string,string>)[e.status] : e.status)+(e.reason?' — '+e.reason:'')).join('\n'));
+          read();
+        }}><Text style={{color:theme.primaryLight,fontWeight:'700'}}>{unread} {isVietnamese?'cập nhật đóng góp':'contribution updates'} · {entries[0]?.name} ›</Text></TouchableOpacity>}
+        <TripCountdown open={onOpenItinerary} />
+        <View style={styles.discoveryRow}>
+          {shortcuts.map(({ key, icon, label, hint }) => {
+            const expanded = panel === key;
+            const color = expanded ? theme.primaryLight : theme.text;
+            return (
               <TouchableOpacity
-                key={ev.id}
-                style={[
-                  styles.eventCard,
-                  { backgroundColor: theme.surface, borderColor: theme.border },
-                ]}
-                activeOpacity={0.85}
-                onPress={onNavigateToPlanner}
+                key={key}
+                accessibilityRole="button"
+                accessibilityLabel={hint}
+                accessibilityState={{ expanded }}
+                onPress={() => setPanel(expanded ? null : key)}
+                style={[styles.discoveryButton, {
+                  backgroundColor: expanded ? theme.blueLight : theme.surface,
+                  borderColor: expanded ? theme.primaryLight : theme.border,
+                }]}
               >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                  <Text style={{ fontSize: 16 }}>{ev.icon}</Text>
-                  <View
-                    style={[
-                      styles.eventBadge,
-                      { backgroundColor: theme.blueLight },
-                    ]}
+                <Ionicons name={icon} size={17} color={theme.primaryLight} />
+                <Text style={[styles.discoveryText, { color }]}>{label}</Text>
+                <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={12} color={theme.textSub} />
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        {panel === 'weather' && (
+          <GlassWeatherCard
+            weather={currentWeather}
+            locationLabel={
+              usingGpsWeather
+                ? isVietnamese
+                  ? '📍 Vị trí GPS của bạn'
+                  : '📍 Your GPS Location'
+                : activeWeatherArea === 'danang'
+                ? isVietnamese
+                  ? 'Đà Nẵng'
+                  : 'Da Nang'
+                : isVietnamese
+                ? 'Hội An'
+                : 'Hoi An'
+            }
+            isLive={usingGpsWeather || isLiveWeather}
+            onRefresh={handleRefresh}
+          />
+        )}
+
+        {panel === 'events' && (
+          <View style={{ marginTop: 12 }}>
+            <View style={[styles.sectionHeader, { marginTop: 4, marginBottom: 8 }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Ionicons name="calendar-outline" size={15} color={theme.accent} />
+                <Text style={[styles.sectionTitle, { color: theme.text }]}>
+                  {t('home_events_title')}
+                </Text>
+              </View>
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: 16, gap: 10 }}
+            >
+              {MOCK_TRAVEL_EVENTS.map((ev, index) => {
+                const palette = eventColors[index % eventColors.length];
+                const ink = theme.isDark ? palette.nightInk : palette.ink;
+                return (
+                  <ScalePress
+                    key={ev.id}
+                    style={[styles.eventCard, {
+                      backgroundColor: theme.isDark ? palette.dark : palette.light,
+                      borderColor: ink + '33',
+                    }]}
+                    scaleTo={0.975}
+                    onPress={onNavigateToPlanner}
                   >
-                    <Text style={[styles.eventBadgeText, { color: theme.primaryLight }]}>
-                      {isVietnamese ? ev.badge : ev.badgeEn || ev.badge}
+                    <View style={styles.eventHeading}>
+                      <Text style={styles.eventIcon}>{ev.icon}</Text>
+                      <Text style={[styles.eventBadgeText, { color: ink }]}>
+                        {isVietnamese ? ev.badge : ev.badgeEn || ev.badge}
+                      </Text>
+                      <Ionicons name="arrow-forward-circle" size={20} color={ink} />
+                    </View>
+                    <Text style={[styles.eventTitle, { color: theme.text }]} numberOfLines={2}>
+                      {isVietnamese ? ev.title : ev.titleEn || ev.title}
                     </Text>
-                  </View>
-                </View>
-                <Text style={[styles.eventTitle, { color: theme.text }]} numberOfLines={1}>
-                  {isVietnamese ? ev.title : ev.titleEn || ev.title}
+                    <Text style={[styles.eventDesc, { color: theme.textMuted }]} numberOfLines={2}>
+                      {isVietnamese ? ev.description : ev.descriptionEn || ev.description}
+                    </Text>
+                    <View style={[styles.eventPeriod, { borderTopColor: ink + '33' }]}>
+                      <Ionicons name="calendar-outline" size={13} color={ink} />
+                      <Text style={[styles.eventDate, { color: ink }]}>
+                        {isVietnamese ? ev.period : ev.periodEn || ev.period}
+                      </Text>
+                    </View>
+                  </ScalePress>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
+
+        {panel === 'food' && (
+          <View style={{ marginTop: 14 }}>
+            <View style={[styles.sectionHeader, { marginTop: 2, marginBottom: 8, flexWrap: 'wrap', gap: 6 }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Ionicons name="restaurant-outline" size={15} color={theme.secondary} />
+                <Text style={[styles.sectionTitle, { color: theme.text }]}>
+                  {t('home_food_title')}
                 </Text>
-                <Text style={[styles.eventPeriod, { color: theme.secondary }]} numberOfLines={1}>
-                  📅 {isVietnamese ? ev.period : ev.periodEn || ev.period}
-                </Text>
-                <Text style={[styles.eventDesc, { color: theme.textMuted }]} numberOfLines={2}>
-                  {isVietnamese ? ev.description : ev.descriptionEn || ev.description}
+              </View>
+              <TouchableOpacity
+                onPress={() => onNavigateToVision?.()}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}
+              >
+                <Ionicons name="camera-outline" size={13} color={theme.primaryLight} />
+                <Text style={{ fontSize: 11, fontWeight: '700', color: theme.primaryLight }}>
+                  {t('home_food_scan')}
                 </Text>
               </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-
-        {/* AI BANNER */}
-        <View style={[styles.aiBanner, { backgroundColor: theme.amberLight, borderColor: 'rgba(245,158,11,0.35)' }]}>
-          <View style={{ flex: 1, paddingRight: 10 }}>
-            <View style={styles.aiBadge}>
-              <Ionicons name="sparkles" size={12} color={theme.secondary} />
-              <Text style={[styles.aiBadgeText, { color: theme.secondary }]}>{t('home_ai_badge')}</Text>
             </View>
-            <Text style={[styles.aiBannerTitle, { color: theme.text }]}>{t('home_ai_title')}</Text>
-            <Text style={[styles.aiBannerSub, { color: theme.textMuted }]}>
-              {t('home_ai_sub')}
-            </Text>
-          </View>
-          <ScalePress
-            style={[styles.aiBannerButton, { backgroundColor: theme.secondary }]}
-            onPress={onNavigateToPlanner}
-          >
-            <Text style={styles.aiBannerButtonText}>{t('home_ai_cta')}</Text>
-            <Ionicons name="arrow-forward" size={14} color="#fff" />
-          </ScalePress>
-        </View>
 
-        {/* BẢN ĐỒ ẨM THỰC XỨ QUẢNG (FOOD TRAIL NỐI VỚI VISION AI) */}
-        <View style={{ marginTop: 14 }}>
-          <View style={[styles.sectionHeader, { marginTop: 2, marginBottom: 8 }]}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Ionicons name="restaurant-outline" size={15} color={theme.secondary} />
-              <Text style={[styles.sectionTitle, { color: theme.text }]}>
-                {t('home_food_title')}
-              </Text>
-            </View>
-            <TouchableOpacity
-              onPress={() => onNavigateToVision?.()}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: 16, gap: 10 }}
             >
-              <Ionicons name="camera-outline" size={13} color={theme.primaryLight} />
-              <Text style={{ fontSize: 11, fontWeight: '700', color: theme.primaryLight }}>
-                {t('home_food_scan')}
-              </Text>
-            </TouchableOpacity>
+              {MOCK_SPECIALTIES.filter(
+                (d) => selectedArea === 'all' || d.area === selectedArea
+              ).map((dish) => (
+                <ScalePress
+                  key={dish.id}
+                  style={[
+                    styles.foodTrailCard,
+                    { backgroundColor: theme.surface, borderColor: theme.border },
+                  ]}
+                  onPress={() => setSelectedDish(dish)}
+                >
+                  <View style={styles.foodTrailImgWrap}>
+                    <Image source={{ uri: dish.image }} style={styles.foodTrailImg} />
+                    <View
+                      style={[
+                        styles.areaTag,
+                        dish.area === 'danang'
+                          ? { backgroundColor: '#2563EB' }
+                          : { backgroundColor: '#EA580C' },
+                      ]}
+                    >
+                      <Text style={styles.areaTagText}>
+                        {dish.area === 'danang'
+                          ? isVietnamese ? 'Đà Nẵng' : 'Da Nang'
+                          : isVietnamese ? 'Hội An' : 'Hoi An'}
+                      </Text>
+                    </View>
+                    <View style={styles.foodVisionBadge}>
+                      <Ionicons name="scan-outline" size={10} color="#38BDF8" />
+                      <Text style={styles.foodVisionBadgeText}>Vision AI</Text>
+                    </View>
+                  </View>
+
+                  <View style={{ padding: 10 }}>
+                    <Text style={[styles.foodTrailName, { color: theme.text }]} numberOfLines={1}>
+                      {dish.emoji} {isVietnamese ? dish.name : dish.nameEn}
+                    </Text>
+                    <Text
+                      style={[styles.foodTrailTagline, { color: theme.textMuted }]}
+                      numberOfLines={1}
+                    >
+                      {isVietnamese ? dish.tagline : dish.taglineEn}
+                    </Text>
+                    <View style={styles.foodTrailFooter}>
+                      <Text style={{ fontSize: 10, fontWeight: '700', color: theme.emerald }}>
+                        {dish.priceRange}
+                      </Text>
+                      <Text style={{ fontSize: 10, fontWeight: '700', color: theme.primaryLight }}>
+                        {t('home_food_explore')}
+                      </Text>
+                    </View>
+                  </View>
+                </ScalePress>
+              ))}
+            </ScrollView>
           </View>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ paddingHorizontal: 16, gap: 10 }}
-          >
-            {MOCK_SPECIALTIES.filter(
-              (d) => selectedArea === 'all' || d.area === selectedArea
-            ).map((dish) => (
-              <ScalePress
-                key={dish.id}
-                style={[
-                  styles.foodTrailCard,
-                  { backgroundColor: theme.surface, borderColor: theme.border },
-                ]}
-                onPress={() => setSelectedDish(dish)}
-              >
-                <View style={styles.foodTrailImgWrap}>
-                  <Image source={{ uri: dish.image }} style={styles.foodTrailImg} />
-                  <View
-                    style={[
-                      styles.areaTag,
-                      dish.area === 'danang'
-                        ? { backgroundColor: '#2563EB' }
-                        : { backgroundColor: '#EA580C' },
-                    ]}
-                  >
-                    <Text style={styles.areaTagText}>
-                      {dish.area === 'danang'
-                        ? isVietnamese ? 'Đà Nẵng' : 'Da Nang'
-                        : isVietnamese ? 'Hội An' : 'Hoi An'}
-                    </Text>
-                  </View>
-                  <View style={styles.foodVisionBadge}>
-                    <Ionicons name="scan-outline" size={10} color="#38BDF8" />
-                    <Text style={styles.foodVisionBadgeText}>Vision AI</Text>
-                  </View>
-                </View>
-
-                <View style={{ padding: 10 }}>
-                  <Text style={[styles.foodTrailName, { color: theme.text }]} numberOfLines={1}>
-                    {dish.emoji} {isVietnamese ? dish.name : dish.nameEn}
-                  </Text>
-                  <Text
-                    style={[styles.foodTrailTagline, { color: theme.textMuted }]}
-                    numberOfLines={1}
-                  >
-                    {isVietnamese ? dish.tagline : dish.taglineEn}
-                  </Text>
-                  <View style={styles.foodTrailFooter}>
-                    <Text style={{ fontSize: 10, fontWeight: '700', color: theme.emerald }}>
-                      {dish.priceRange}
-                    </Text>
-                    <Text style={{ fontSize: 10, fontWeight: '700', color: theme.primaryLight }}>
-                      {t('home_food_explore')}
-                    </Text>
-                  </View>
-                </View>
-              </ScalePress>
-            ))}
-          </ScrollView>
-        </View>
+        )}
 
         {/* CATEGORY CHIPS */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryScroll}>
@@ -461,7 +537,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </Text>
         </View>
 
-        {filteredPlaces.length === 0 ? (
+        <View style={{ marginHorizontal: 16, marginBottom: 10 }}>
+          <Chips choices={labels} active={filters.map(i => labels[i])} pick={text => {
+            const n = labels.indexOf(text);
+            if (n === 3 && !isLiveGps) { refreshLocation(); return; }
+            setFilters(old => old.includes(n) ? old.filter(i => i !== n) : [...old.filter(i => n < 3 || i < 3), n]);
+          }} />
+          {filters.includes(5) && choice && <SwipeChoice place={choice} skip={() => setSkip(i => i+1)}
+            like={() => handleHeart(choice.id)} open={() => onOpenPlace(choice)} />}
+        </View>
+        {places.length > 0 && (filteredPlaces.length === 0 ? (
           <View style={[styles.emptyCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <Ionicons name="search-outline" size={36} color={theme.textSub} />
             <Text style={[styles.emptyTitle, { color: theme.text }]}>
@@ -477,6 +562,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               onPress={() => {
                 setSearchQuery('');
                 setSelectedCategory('all');
+                setFilters([]);
                 setSelectedArea('all');
               }}
             >
@@ -493,7 +579,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <ScalePress
                   key={place.id}
                   style={[styles.placeCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
-                  onPress={() => onOpenPlace(place)}
+                  onPress={() => { remember(searchQuery); onOpenPlace(place); }}
                   scaleTo={0.97}
                 >
                   <View style={styles.imageWrapper}>
@@ -502,8 +588,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       <Ionicons name="star" size={10} color="#F59E0B" />
                       <Text style={styles.ratingText}>{place.rating}</Text>
                     </View>
-                    <TouchableOpacity style={styles.heartBtn} onPress={() => handleHeart(place.id)} hitSlop={8}>
-                      <Ionicons name={fav ? 'heart' : 'heart-outline'} size={16} color={fav ? '#F43F5E' : '#fff'} />
+                    <TouchableOpacity style={styles.heartBtn} onPress={e => { e.stopPropagation(); handleHeart(place.id); }} hitSlop={8}>
+                      {fav ? <FadeInView duration={170} slideOffset={5}><Ionicons name="heart" size={16} color="#F43F5E" /></FadeInView>
+                        : <Ionicons name="heart-outline" size={16} color="#fff" />}
                     </TouchableOpacity>
                     <View style={[styles.areaTag, place.area === 'danang' ? { backgroundColor: '#2563EB' } : { backgroundColor: '#EA580C' }]}>
                       <Text style={styles.areaTagText}>
@@ -535,14 +622,35 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
                     <View style={[styles.placeFooter, { borderTopColor: theme.border }]}>
                       <Text style={[styles.placeCost, { color: theme.emerald }]}>{formatCurrency(place.avg_cost)}</Text>
-                      <Text style={[styles.placeHours, { color: theme.textSub }]}>{place.open_hours.split(' ')[0]}</Text>
+                      <Text style={[styles.placeHours, { color: theme.textSub }]}>{place.open_hours.startsWith('Cả ngày') ? (isVietnamese ? 'Cả ngày' : 'All day') : place.open_hours.split(' ')[0]}</Text>
                     </View>
                   </View>
                 </ScalePress>
               );
             })}
           </View>
-        )}
+        ))}
+
+        {/* AI BANNER */}
+        <View style={[styles.aiBanner, { backgroundColor: theme.amberLight, borderColor: 'rgba(245,158,11,0.35)' }]}>
+          <View style={{ flex: 1, paddingRight: 10 }}>
+            <View style={styles.aiBadge}>
+              <Ionicons name="sparkles" size={12} color={theme.secondary} />
+              <Text style={[styles.aiBadgeText, { color: theme.secondary }]}>{t('home_ai_badge')}</Text>
+            </View>
+            <Text style={[styles.aiBannerTitle, { color: theme.text }]}>{t('home_ai_title')}</Text>
+            <Text style={[styles.aiBannerSub, { color: theme.textMuted }]}>
+              {t('home_ai_sub')}
+            </Text>
+          </View>
+          <ScalePress
+            style={[styles.aiBannerButton, { backgroundColor: theme.isDark ? '#B45309' : '#B54708' }]}
+            onPress={onNavigateToPlanner}
+          >
+            <Text style={styles.aiBannerButtonText}>{t('home_ai_cta')}</Text>
+            <Ionicons name="arrow-forward" size={14} color="#fff" />
+          </ScalePress>
+        </View>
 
         {/* GPS NEARBY */}
         <View style={styles.sectionHeader}>
@@ -628,7 +736,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </View>
       </ScrollView>
 
-      <SuggestPlaceModal visible={suggestOpen} onClose={() => setSuggestOpen(false)} />
+      {suggestOpen && <SuggestPlaceModal visible onClose={() => setSuggestOpen(false)} />}
 
       {/* MODAL CHI TIẾT MÓN ĐẶC SẢN (BẢN ĐỒ ẨM THỰC XỨ QUẢNG) */}
       <Modal
@@ -836,6 +944,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  quickActions: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16 },
   scrollContent: { paddingBottom: 24 },
   header: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 16, borderBottomLeftRadius: 24, borderBottomRightRadius: 24 },
   headerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
@@ -857,6 +966,9 @@ const styles = StyleSheet.create({
   aiBannerSub: { fontSize: 10, marginTop: 1 },
   aiBannerButton: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 4 },
   aiBannerButtonText: { fontSize: 11, fontWeight: '700', color: '#fff' },
+  discoveryRow: { flexDirection: 'row', gap: 6, marginHorizontal: 14, marginTop: 12 },
+  discoveryButton: { flex: 1, minHeight: 44, paddingVertical: 6, borderRadius: 14, borderWidth: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 4 },
+  discoveryText: { fontSize: 12, fontWeight: '700', flexShrink: 1, textAlign: 'center' },
   categoryScroll: { paddingHorizontal: 16, gap: 8, marginTop: 14 },
   chip: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20, borderWidth: 1, gap: 6 },
   chipText: { fontSize: 11, fontWeight: '500' },
@@ -908,12 +1020,14 @@ const styles = StyleSheet.create({
   },
   weatherTipBox: { flexDirection: 'row', alignItems: 'flex-start', padding: 8, borderRadius: 10, marginTop: 8, gap: 6 },
   weatherTipText: { fontSize: 11, lineHeight: 16, flex: 1 },
-  eventCard: { width: 220, padding: 12, borderRadius: 16, borderWidth: 1 },
-  eventBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
-  eventBadgeText: { fontSize: 9, fontWeight: '700' },
-  eventTitle: { fontSize: 12, fontWeight: '700', marginTop: 2 },
-  eventPeriod: { fontSize: 10, fontWeight: '600', marginTop: 2 },
-  eventDesc: { fontSize: 10, lineHeight: 14, marginTop: 4 },
+  eventCard: { width: 244, padding: 13, borderRadius: 18, borderWidth: 1 },
+  eventHeading: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  eventIcon: { fontSize: 17 },
+  eventBadgeText: { flex: 1, fontSize: 11, fontWeight: '700' },
+  eventTitle: { fontSize: 14, lineHeight: 18, fontWeight: '800', marginTop: 6 },
+  eventDesc: { fontSize: 11, lineHeight: 15, marginTop: 4, marginBottom: 10 },
+  eventPeriod: { marginTop: 'auto', paddingTop: 8, borderTopWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  eventDate: { flex: 1, fontSize: 11, fontWeight: '700' },
   bestTimeBadge: { paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, borderWidth: 1, marginTop: 4 },
   bestTimeText: { fontSize: 9, fontWeight: '600' },
   foodTrailCard: {

@@ -13,9 +13,9 @@ export function PlacesMap({ places, route = false }: { places: Place[]; route?: 
   const { theme } = useTheme();
   const { isVietnamese: vi } = useLanguage();
   const html = useMemo(() => open ? buildMapHtml(places, route, vi) : '', [open, places, route, vi]);
-  const label = route ? (vi ? 'Bản đồ lộ trình ngày này' : 'Map this day’s itinerary') : (vi ? 'Khám phá trên bản đồ' : 'Explore on the map');
+  const label = route ? (vi ? 'Bản đồ lộ trình ngày này' : 'Map this day’s itinerary') : (vi ? 'Bản đồ' : 'Explore map');
   return <>
-    <TouchableOpacity accessibilityRole="button" onPress={() => setOpen(true)} style={[styles.button, { backgroundColor: theme.blueLight, borderColor: theme.border }]}><Ionicons name="map-outline" size={20} color={theme.primary} /><Text style={{ color: theme.primary, fontWeight: '700' }}>{label}</Text></TouchableOpacity>
+    <TouchableOpacity accessibilityRole="button" onPress={() => setOpen(true)} style={[styles.button, { backgroundColor: theme.blueLight, borderColor: theme.border }]}><Ionicons name="map-outline" size={20} color={theme.primaryLight} /><Text style={{ color: theme.primaryLight, fontWeight: '700', textAlign: 'center', flexShrink: 1 }}>{label}</Text></TouchableOpacity>
     <Modal visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
       <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
         <View style={styles.header}><Text style={[styles.title, { color: theme.text }]}>{label}</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel={vi ? 'Đóng bản đồ' : 'Close map'} onPress={() => setOpen(false)} style={{ padding: 12 }}><Ionicons name="close" size={26} color={theme.text} /></TouchableOpacity></View>
@@ -26,6 +26,6 @@ export function PlacesMap({ places, route = false }: { places: Place[]; route?: 
   </>;
 }
 const styles = StyleSheet.create({
-  button: { marginVertical: 10, padding: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 14, borderWidth: 1 },
+  button: { marginVertical: 10, paddingHorizontal: 8, paddingVertical: 10, minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 14, borderWidth: 1 },
   safe: { flex: 1 }, header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16 }, title: { flex: 1, fontSize: 17, fontWeight: '700' }, note: { paddingHorizontal: 16, paddingBottom: 12, fontSize: 12, lineHeight: 18 },
 });
