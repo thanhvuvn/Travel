@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useState } from 'react';
 import { darkColors, lightColors, ThemeColors } from '../theme/colors';
 
@@ -15,11 +16,23 @@ const ThemeContext = createContext<ThemeContextValue>({
   setDarkMode: () => {},
 });
 
-export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const ThemeProvider: React.FC<{ children: React.ReactNode; storageKey?: string }> = ({ children, storageKey = "vivu.theme.user" }) => {
   const [isDark, setIsDark] = useState<boolean>(false);
 
-  const toggleTheme = () => setIsDark((prev) => !prev);
-  const setDarkMode = (dark: boolean) => setIsDark(dark);
+  const touched = React.useRef(false);
+  React.useEffect(() => {
+    let mounted = true;
+    AsyncStorage.getItem(storageKey).then(value => {
+      if (mounted && !touched.current) setIsDark(value === 'dark');
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, [storageKey]);
+  const setDarkMode = (dark: boolean) => {
+    touched.current = true;
+    setIsDark(dark);
+    void AsyncStorage.setItem(storageKey, dark ? 'dark' : 'light').catch(() => {});
+  };
+  const toggleTheme = () => setDarkMode(!isDark);
 
   return (
     <ThemeContext.Provider

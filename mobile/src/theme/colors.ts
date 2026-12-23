@@ -31,7 +31,7 @@ export interface ThemeColors {
 export const darkColors: ThemeColors = {
   isDark: true,
   primary: '#2563EB',
-  primaryLight: '#3B82F6',
+  primaryLight: '#93C5FD',
   primaryDark: '#1D4ED8',
   secondary: '#F59E0B',
   accent: '#0EA5E9',
@@ -46,8 +46,8 @@ export const darkColors: ThemeColors = {
   inputText: '#F8FAFC',
 
   text: '#F8FAFC',
-  textMuted: '#94A3B8',
-  textSub: '#64748B',
+  textMuted: '#CBD5E1',
+  textSub: '#AABBD0',
 
   emerald: '#10B981',
   emeraldLight: 'rgba(16, 185, 129, 0.15)',

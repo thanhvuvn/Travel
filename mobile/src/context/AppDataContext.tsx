@@ -1,4 +1,7 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Alert } from '../utils/dialog';
+import { useTripLibrary } from '../services/tripLibrary';
+import React, { createContext, useCallback, useContext, useEffect, useState, useRef } from 'react';
 import { VisionSampleKey } from '../data/mockSpecialties';
 import { fetchLiveWeather } from '../services/weatherService';
 import { ItineraryDay, ItineraryItem, Place, Area, WeatherCondition, WeatherInfo } from '../types';
@@ -10,12 +13,10 @@ import {
   addFavorite,
   deleteItinerary,
   fetchFavorites,
-  fetchItineraries,
   generateAiPlan,
   removeFavorite,
   SavedItinerary,
   saveItinerary,
-  updateItinerary,
 } from '../services/aiApi';
 
 export const TIME_SLOTS = [
@@ -29,6 +30,7 @@ export const TIME_SLOTS = [
 export const GUEST_AI_LIMIT = 2;
 
 export interface PlanParams {
+  startDate?: string;
   area: Area | 'both';
   days: number;
   people: number;
@@ -39,6 +41,8 @@ export interface PlanParams {
 }
 
 export interface PlanState {
+  extraCost?: number;
+  fallback?: boolean;
   params: PlanParams;
   days: ItineraryDay[];
 }
@@ -52,6 +56,11 @@ export interface SimState {
 export type CreatePlanResult = 'ok' | 'limit' | 'error' | 'empty';
 
 interface AppDataValue {
+  syncState: string;
+  retrySync: () => Promise<boolean>;
+  shareTrip: (id: string, enabled: boolean) => Promise<void>;
+  setExtraCost: (value: number) => void;
+  editDays: (days: ItineraryDay[]) => void;
   // Yêu thích
   favorites: string[];
   isFavorite: (placeId: string) => boolean;
@@ -92,6 +101,7 @@ interface AppDataValue {
 const noop = () => {};
 
 const AppDataContext = createContext<AppDataValue>({
+  syncState: 'ok', retrySync: async () => false, shareTrip: async () => {}, editDays: noop, setExtraCost: noop,
   favorites: [],
   isFavorite: () => false,
   toggleFavorite: noop,
@@ -218,7 +228,7 @@ function poolFor(params: PlanParams, dayIndex: number, places: Place[]): { area:
 
 export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { places } = usePlaces();
-  const { role, user } = useAuth();
+  const { role, user, offlineOwner, reconnect, isLoading: authLoading } = useAuth();
   const userId = user?.id;
 
   const [favorites, setFavorites] = useState<string[]>([]);
@@ -236,7 +246,8 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, []);
 
   useEffect(() => {
-    void refreshWeather();
+    const timer = setTimeout(refreshWeather, 0);
+    return () => clearTimeout(timer);
   }, [refreshWeather]);
 
   const setWeatherCondition = (c: WeatherCondition) => {
@@ -246,8 +257,45 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [activeVisionSample, setActiveVisionSample] = useState<VisionSampleKey>('miquang');
   const [plan, setPlan] = useState<PlanState | null>(null);
   const [savedItineraryId, setSavedItineraryId] = useState<string | null>(null);
-  const [savedItineraries, setSavedItineraries] = useState<SavedItinerary[]>([]);
+  const owner = role === 'admin' ? undefined : userId ?? offlineOwner;
+  const { savedItineraries, saveRows: setSavedItineraries, share: shareTrip, sync: syncPending, syncState } = useTripLibrary(owner, !!userId);
+  const retrySync = async () => {
+    if (offlineOwner) { await reconnect(); return false; }
+    return syncPending();
+  };
+  const priorOwner = useRef(owner);
+  const saving = useRef(false);
+  const activePlan = useRef<PlanState | null>(null);
+  useEffect(() => { activePlan.current = plan; }, [plan]);
+  const draftKey = owner ? 'vivu.draft.' + owner : '';
+  const [draftReady, setDraftReady] = useState('');
+  useEffect(() => {
+    if (!draftKey || authLoading) return;
+    let active = true;
+    AsyncStorage.getItem(draftKey).then(raw => {
+      if (!active || !raw) return;
+      const draft = JSON.parse(raw) as PlanState;
+      if (draft?.params && draft.days?.length) setPlan(prev => prev ?? draft);
+    }).catch(() => {}).finally(() => { if (active) setDraftReady(draftKey); });
+    return () => { active = false; };
+  }, [draftKey, authLoading]);
+  useEffect(() => {
+    if (!draftKey || draftReady !== draftKey || authLoading) return;
+    const operation = plan && !savedItineraryId ? AsyncStorage.setItem(draftKey, JSON.stringify(plan)) : AsyncStorage.removeItem(draftKey);
+    void operation.catch(() => { Alert.alert('Vivu AI', 'Không thể lưu bản nháp trên thiết bị.'); });
+  }, [plan, savedItineraryId, draftKey, draftReady, authLoading]);
   const [guestUsed, setGuestUsed] = useState(0);
+  const guestLock = useRef(false);
+  useEffect(() => {
+    const refresh = async () => {
+      const raw = await AsyncStorage.getItem('vivu.guest.plans');
+      const usage = raw && JSON.parse(raw);
+      setGuestUsed(usage?.until > Date.now() ? usage.count : 0);
+    };
+    void refresh().catch(()=>{});
+    const timer = setInterval(() => void refresh().catch(()=>{}), 60000);
+    return () => clearInterval(timer);
+  }, []);
   const [sim, setSimState] = useState<SimState>({
     aiError: false,
     gpsDenied: false,
@@ -255,21 +303,19 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
   });
 
   useEffect(() => {
-    if (!userId) {
-      queueMicrotask(() => {
-        setFavorites([]);
-        setSavedItineraries([]);
-        setSavedItineraryId(null);
-      });
-      return;
-    }
-    fetchFavorites()
-      .then((list) => setFavorites(list.map((f) => f.place_id)))
-      .catch(() => {});
-    fetchItineraries()
-      .then((list) => setSavedItineraries(list))
-      .catch(() => {});
-  }, [userId]);
+    let active = true;
+    const reset = !!priorOwner.current && priorOwner.current !== owner;
+    priorOwner.current = owner;
+    queueMicrotask(() => {
+      if (!active) return;
+      setFavorites([]);
+      if (reset) { setDraftReady(''); setPlan(null); setSavedItineraryId(null); }
+    });
+    if (userId && owner) fetchFavorites().then(list => {
+      if (active) setFavorites(list.map(f => f.place_id));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [userId, owner]);
 
   const setSim = (patch: Partial<SimState>) => setSimState((prev) => ({ ...prev, ...patch }));
 
@@ -288,7 +334,7 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     days.flatMap((d) =>
       d.items.map((it, idx) => ({
         day_number: d.day,
-        area: d.area,
+        area: it.place?.area ?? d.area,
         order_index: idx,
         time: it.time,
         place_id: it.place_id,
@@ -298,55 +344,67 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     );
 
   const createPlan = async (params: PlanParams): Promise<CreatePlanResult> => {
-    if (role === 'guest' && guestUsed >= GUEST_AI_LIMIT) return 'limit';
-    if (sim.aiError) return 'error';
-
-    let days: ItineraryDay[];
+    if (sim.aiError || guestLock.current) return 'error';
+    guestLock.current = true;
     try {
-      const apiRes = await generateAiPlan(params);
-      days = apiRes.days ?? [];
-    } catch {
-      return 'error';
-    }
-    if (days.length === 0) return 'empty';
-
-    setSavedItineraryId(null);
-    setPlan({ params, days });
-    if (role === 'guest') setGuestUsed((n) => n + 1);
-    return 'ok';
+      const usage = role === 'guest' ? JSON.parse(await AsyncStorage.getItem('vivu.guest.plans') || 'null') : null;
+      const used = usage?.until > Date.now() ? usage.count : 0;
+      if (role === 'guest' && used >= GUEST_AI_LIMIT) return 'limit';
+      const result = await generateAiPlan(params);
+      if (!result.days?.length) return 'empty';
+      if (role === 'guest') {
+        await AsyncStorage.setItem('vivu.guest.plans', JSON.stringify({count:used+1,until:used ? usage.until : Date.now()+86400000}));
+        setGuestUsed(used + 1);
+      }
+      setSavedItineraryId(null);
+      setPlan({ params, days: result.days, fallback: result.source === 'fallback' });
+      return 'ok';
+    } catch { return 'error'; }
+    finally { guestLock.current = false; }
   };
 
-  const saveCurrentPlan = async (): Promise<boolean> => {
-    if (!plan || !user) return false;
-    const items = serializeItems(plan.days);
+  const saveCurrentPlan = async (snapshot?: PlanState): Promise<boolean> => {
+    const current = snapshot ?? plan;
+    if (!current || !user) return false;
+    const items = serializeItems(current.days);
     const totalCost = items.reduce((sum, it) => sum + it.est_cost, 0);
-    const areaLabel = plan.params.area === 'danang' ? 'Đà Nẵng' : plan.params.area === 'hoian' ? 'Hội An' : 'Đà Nẵng - Hội An';
-    const title = `Hành Trình ${areaLabel} (${plan.params.days} Ngày)`;
+    const areaLabel = current.params.area === 'danang' ? 'Đà Nẵng' : current.params.area === 'hoian' ? 'Hội An' : 'Đà Nẵng - Hội An';
+    const title = `Hành Trình ${areaLabel} (${current.params.days} Ngày)`;
     if (savedItineraryId) {
-      const updated = await updateItinerary(savedItineraryId, { title, total_cost: totalCost, items });
-      setSavedItineraries((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
+      if (!await retrySync()) throw new Error('Chưa đồng bộ xong. Kiểm tra kết nối và thử lại.');
       return true;
     }
-    const created = await saveItinerary({
-      title,
-      area: plan.params.area,
-      days: plan.params.days,
-      people: plan.params.people,
-      budget: plan.params.budget,
-      total_cost: totalCost,
-      event: plan.params.event,
-      weather: plan.params.weatherPreference,
-      items,
-    });
-    setSavedItineraryId(created.id);
-    setSavedItineraries((prev) => [created, ...prev]);
-    return true;
+    if (saving.current) return false;
+    saving.current = true;
+    try {
+      const created = await saveItinerary({
+        extra_cost: current.extraCost ?? 0,
+        start_date: current.params.startDate,
+        interests: current.params.interests,
+        title,
+        area: current.params.area,
+        days: current.params.days,
+        people: current.params.people,
+        budget: current.params.budget,
+        total_cost: totalCost,
+        event: current.params.event,
+        weather: current.params.weatherPreference,
+        items,
+      });
+      if (priorOwner.current !== user.id) return false;
+      const latest = activePlan.current;
+      const stillOpen = latest?.params === current.params;
+      if (stillOpen) setSavedItineraryId(created.id);
+      const revised = stillOpen && latest !== current ? { ...pendingTrip(created, latest.days), extra_cost: latest.extraCost ?? 0 } : created;
+      setSavedItineraries((prev) => [revised, ...prev.filter(t => t.id !== created.id)]);
+      return true;
+    } finally { saving.current = false; }
   };
 
   const deleteSavedItinerary = async (id: string) => {
     await deleteItinerary(id);
     setSavedItineraries((prev) => prev.filter((it) => it.id !== id));
-    if (savedItineraryId === id) setSavedItineraryId(null);
+    if (savedItineraryId === id) clearPlan();
   };
 
   const openSavedItinerary = (id: string) => {
@@ -366,15 +424,19 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       grouped.set(item.day_number, day);
     });
     const days = Array.from(grouped.values()).sort((a, b) => a.day - b.day);
-    if (!days.length) return;
+    for (let i = 1; i <= saved.days; i++) {
+      if (!grouped.has(i)) days.splice(i - 1, 0, { day: i, area: saved.area === 'hoian' ? 'hoian' : 'danang', items: [] });
+    }
     setSavedItineraryId(saved.id);
     setPlan({
+      extraCost: saved.extra_cost ?? 0,
       params: {
         area: saved.area,
         days: saved.days,
         people: saved.people,
         budget: saved.budget,
-        interests: [],
+        interests: saved.interests ?? [],
+        startDate: saved.start_date ?? undefined,
         event: saved.event ?? undefined,
         weatherPreference: saved.weather === 'sunny' || saved.weather === 'rainy' || saved.weather === 'cloudy' ? saved.weather : undefined,
       },
@@ -387,17 +449,27 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setSavedItineraryId(null);
   };
 
-  const updateDay = (dayIndex: number, fn: (d: ItineraryDay) => ItineraryDay) =>
-    setPlan((prev) => {
-      if (!prev) return prev;
-      const nextDays = prev.days.map((d, i) => (i === dayIndex ? fn(d) : d));
-      if (savedItineraryId && user) {
-        const items = serializeItems(nextDays);
-        const totalCost = items.reduce((sum, it) => sum + it.est_cost, 0);
-        updateItinerary(savedItineraryId, { total_cost: totalCost, items }).catch(() => {});
-      }
-      return { ...prev, days: nextDays };
-    });
+  function pendingTrip(trip: SavedItinerary, days: ItineraryDay[]) {
+    const items = days.flatMap(d => d.items.map((it, order_index) => ({
+      ...it, day_number: d.day, area: it.place?.area ?? d.area, order_index,
+    })));
+    const total_cost = items.reduce((sum, it) => sum + it.est_cost, 0);
+    return { ...trip, items, total_cost, pending: true };
+  }
+  const setExtraCost = (value: number) => {
+    if (!plan) return;
+    setPlan({ ...plan, extraCost: value });
+    if (savedItineraryId && owner) setSavedItineraries(prev=>prev.map(t=>t.id===savedItineraryId ? {...t, extra_cost:value, pending:true}:t));
+  };
+  const editDays = (days: ItineraryDay[]) => {
+    if (!plan) return;
+    setPlan({ ...plan, days });
+    if (!savedItineraryId || !owner) return;
+    setSavedItineraries(prev => prev.map(t => t.id === savedItineraryId ? pendingTrip(t, days) : t));
+  };
+  const updateDay = (dayIndex: number, fn: (d: ItineraryDay) => ItineraryDay) => {
+    if (plan) editDays(plan.days.map((d, i) => i === dayIndex ? fn(d) : d));
+  };
 
   const moveItem = (dayIndex: number, index: number, dir: 'up' | 'down') =>
     updateDay(dayIndex, (d) => {
@@ -418,74 +490,53 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }));
 
   const addPlaceToDay = (dayIndex: number, place: Place) => {
-    setPlan((prev) => {
-      if (!prev) {
-        const newItem: ItineraryItem = {
-          id: `${place.id}-${Date.now()}`,
-          place_id: place.id,
-          place,
-          time: TIME_SLOTS[0],
-          note: place.description,
-          est_cost: place.avg_cost * 2,
-        };
-        const newDays: ItineraryDay[] = [{ day: 1, area: place.area, items: [newItem] }];
-        const nextPlan: PlanState = {
-          params: {
-            area: place.area,
-            days: 1,
-            people: 2,
-            interests: [place.category],
-            budget: Math.max(1000000, place.avg_cost * 4),
-          },
-          days: newDays,
-        };
-        if (user) {
-          const items = serializeItems(newDays);
-          saveItinerary({
-            title: place.area === 'danang' ? 'Lịch trình Đà Nẵng 1N' : 'Lịch trình Hội An 1N',
-            area: place.area,
-            days: 1,
-            people: 2,
-            budget: nextPlan.params.budget,
-            total_cost: items.reduce((sum, it) => sum + it.est_cost, 0),
-            items,
-          })
-            .then((saved: SavedItinerary) => {
-              setSavedItineraryId(saved.id);
-              setSavedItineraries((list) => [saved, ...list.filter((x) => x.id !== saved.id)]);
-            })
-            .catch(() => {});
-        }
-        return nextPlan;
-      }
+    const prev = plan;
+    if (!prev) {
+      const newItem: ItineraryItem = {
+        id: `${place.id}-${Date.now()}`,
+        place_id: place.id,
+        place,
+        time: TIME_SLOTS[0],
+        note: place.description,
+        est_cost: place.avg_cost * 2,
+      };
+      const newDays: ItineraryDay[] = [{ day: 1, area: place.area, items: [newItem] }];
+      const nextPlan: PlanState = {
+        params: {
+          area: place.area,
+          days: 1,
+          people: 2,
+          interests: [place.category],
+          budget: Math.max(1000000, place.avg_cost * 4),
+        },
+        days: newDays,
+      };
+      setPlan(nextPlan);
+      if (user) void saveCurrentPlan(nextPlan).catch(() => Alert.alert('Vivu AI', 'Chưa thể đồng bộ. Hãy thử lưu lại khi có mạng.'));
+      return;
+    }
 
-      const targetIdx = Math.min(Math.max(0, dayIndex), prev.days.length - 1);
-      if (prev.days[targetIdx]?.items.some(item => item.place_id === place.id)) return prev;
-      const nextDays = prev.days.map((d, i) =>
-        i === targetIdx
-          ? {
-              ...d,
-              items: [
-                ...d.items,
-                {
-                  id: `${place.id}-${Date.now()}`,
-                  place_id: place.id,
-                  place,
-                  time: TIME_SLOTS[d.items.length] ?? '21:00 - 22:00',
-                  note: place.description,
-                  est_cost: place.avg_cost * prev.params.people,
-                },
-              ],
-            }
-          : d
-      );
-      if (savedItineraryId && user) {
-        const items = serializeItems(nextDays);
-        const totalCost = items.reduce((sum, it) => sum + it.est_cost, 0);
-        updateItinerary(savedItineraryId, { total_cost: totalCost, items }).catch(() => {});
-      }
-      return { ...prev, days: nextDays };
-    });
+    const targetIdx = Math.min(Math.max(0, dayIndex), prev.days.length - 1);
+    if (prev.days[targetIdx]?.items.some(item => item.place_id === place.id)) return;
+    const nextDays = prev.days.map((d, i) =>
+      i === targetIdx
+        ? {
+            ...d,
+            items: [
+              ...d.items,
+              {
+                id: `${place.id}-${Date.now()}`,
+                place_id: place.id,
+                place,
+                time: TIME_SLOTS[d.items.length] ?? '21:00 - 22:00',
+                note: place.description,
+                est_cost: place.avg_cost * prev.params.people,
+              },
+            ],
+          }
+        : d
+    );
+    editDays(nextDays);
   };
 
   const regenerateDay = (dayIndex: number) => {
@@ -530,6 +581,7 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
   return (
     <AppDataContext.Provider
       value={{
+        syncState, retrySync, shareTrip, editDays, setExtraCost,
         favorites,
         isFavorite,
         toggleFavorite,

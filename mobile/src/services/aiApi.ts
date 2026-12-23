@@ -55,6 +55,11 @@ export interface SavedItineraryItemDto {
 }
 
 export interface SavedItinerary {
+  start_date?: string | null;
+  interests?: string[];
+  share_key?: string | null;
+  share_base?: string;
+  extra_cost?: number;
   id: string;
   user_id: string;
   title: string;
@@ -103,6 +108,9 @@ export function fetchItineraries() {
 }
 
 export function saveItinerary(payload: {
+  extra_cost?: number;
+  start_date?: string;
+  interests?: string[];
   title: string;
   area: Area | 'both';
   days: number;
@@ -132,6 +140,7 @@ export function updateItinerary(
   payload: {
     title?: string;
     total_cost?: number;
+    extra_cost?: number;
     items?: {
       day_number: number;
       area: Area;

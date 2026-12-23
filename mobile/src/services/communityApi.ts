@@ -26,7 +26,9 @@ export interface AdminStatsPayload {
   users: { total: number; locked: number };
   moderation: { pendingReviews: number; pendingSuggestions: number; openReports: number; total: number };
   aiStats: AIStat;
-  weeklyCalls: { date: string; d: string; v: number }[];
+  previousWeek: AdminStatsPayload['weeklyCalls'];
+  dailyCalls: AdminStatsPayload['weeklyCalls'];
+  weeklyCalls: { date: string; d: string; v: number; tokens: number; successes: number; ms: number }[];
   hotPlaces: { id: string; name: string; area: Area; rating: number; review_count: number }[];
 }
 
