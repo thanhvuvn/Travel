@@ -74,9 +74,11 @@ npm.cmd run prisma:generate
 
 **Nếu cơ sở dữ liệu còn trống**, đi đến mục 8 để chạy migration, nạp dữ liệu và khởi động API.
 
-**Nếu đã nhập tệp SQL**, chạy lệnh sau trong `backend` rồi chuyển sang mục 4.
+**Nếu đã nhập tệp SQL**, chạy các lệnh sau trong `backend` rồi chuyển sang mục 4. Lệnh đầu bổ sung 28 địa điểm vào bộ dữ liệu 22 điểm, giữ nguyên các điểm đã có. Với CSDL đã cập nhật, lệnh sẽ bỏ qua các điểm trùng. Xem [danh mục và nguồn ảnh](docs/DIA_DIEM.md).
 
 ```powershell
+npm.cmd run places:import
+if ($LASTEXITCODE) { throw "Loi bo sung dia diem" }
 npm.cmd run dev
 ```
 
@@ -132,13 +134,21 @@ npm.cmd run web -- --port 8081
 - Nếu ảnh trắng, kiểm tra http://localhost:4000/api/place-images/dn01.jpg và bước sao chép ảnh. Nếu giao diện chưa cập nhật địa chỉ API, chạy `npx.cmd expo start --web -c`.
 - Kiểm thử bằng `npm.cmd test` tại backend và `npm.cmd run typecheck` tại mobile. Dừng mỗi tiến trình bằng Ctrl+C. Lần sau chỉ cần chạy lại API và giao diện.
 
+### Kiểm tra kết nối Supabase
+
+Nếu dùng Supabase và thấy lỗi `tenant/user not found`, mở [Dashboard](https://supabase.com/dashboard/projects) và chọn đúng dự án. Nếu dự án hiển thị **Paused**, chọn **Restore project** và chờ dự án hoạt động trở lại. Trong **Connect**, đối chiếu tên máy chủ và tên người dùng với cấu hình ở `backend/.env`. Không tự suy ra địa chỉ máy chủ từ tên vùng. Xem [hướng dẫn xử lý lỗi của Supabase](https://supabase.com/kb/troubleshooting/tenant-or-user-not-found).
+
+Với cấu hình dùng chung pooler, đặt `DATABASE_URL` theo **Transaction pooler** (cổng 6543, giữ `pgbouncer=true` cho Prisma 5) và `DIRECT_URL` theo **Session pooler** (cổng 5432). Dùng cùng dự án cho cả hai. Giữ mật khẩu và chuỗi kết nối trong cấu hình riêng của máy chủ.
+
+Khởi động lại backend rồi mở `http://localhost:4000/api/places` để kiểm tra truy vấn dữ liệu. Đường dẫn `/api/health` chỉ kiểm tra máy chủ HTTP. Khi truy vấn thành công, chạy `npm.cmd run places:import` trong `backend` để bổ sung các địa điểm còn thiếu. Không nạp lại toàn bộ dữ liệu mẫu trên CSDL online.
+
 ## 7. Thử API với Postman
 
 Nếu có gói nộp, nhập tệp `VivuAI.postman_collection.json` vào Postman. Khi chỉ dùng mã từ GitHub, có thể bỏ qua bước này. Biến collection `network` mặc định là `http://localhost:4000/api`. Gửi tuần tự từ trên xuống. Hai yêu cầu đăng nhập lưu token trong biến collection ở máy thử. Không chia sẻ bản xuất chứa token sau khi chạy.
 
 ## 8. Tạo CSDL từ mã nguồn khi không có tệp SQL
 
-Chạy khối lệnh sau tại `backend` ngay sau mục 3, trên cơ sở dữ liệu cục bộ mới tạo. Hai mật khẩu bên dưới chỉ dùng để thử nghiệm trên máy cá nhân. Ảnh của dữ liệu seed được tải từ GitHub nên cần kết nối mạng.
+Chạy khối lệnh sau tại `backend` ngay sau mục 3, trên cơ sở dữ liệu cục bộ mới tạo. Hai mật khẩu bên dưới chỉ dùng để thử nghiệm trên máy cá nhân. Ảnh của dữ liệu seed được tải từ GitHub và các trang du lịch nên cần kết nối mạng.
 
 ```powershell
 npx.cmd prisma migrate deploy
@@ -150,7 +160,7 @@ if ($LASTEXITCODE) { throw "Loi nap du lieu mau" }
 npm.cmd run dev
 ```
 
-Khi nạp dữ liệu thành công, cơ sở dữ liệu có 22 địa điểm và 5 tài khoản. Giữ cửa sổ này chạy, mở http://localhost:4000/api/health để kiểm tra rồi quay lại mục 4 để khởi động giao diện.
+Khi nạp dữ liệu thành công, cơ sở dữ liệu có 50 địa điểm và 5 tài khoản. Giữ cửa sổ này chạy, mở http://localhost:4000/api/health để kiểm tra rồi quay lại mục 4 để khởi động giao diện.
 
 ## 9. Chạy ba chức năng Gemini trong video
 

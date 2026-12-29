@@ -65,7 +65,7 @@ async function main() {
     });
   }
 
-  // 2. Seed Places (16 địa điểm Đà Nẵng & Hội An)
+  // 2. Seed places in Đà Nẵng and Hội An.
   for (const p of SEED_PLACES) {
     await prisma.place.upsert({
       where: { id: p.id },

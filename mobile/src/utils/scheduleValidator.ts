@@ -37,6 +37,19 @@ export function parseTimeRange(rangeStr: string): [number, number] | null {
   return [start, end];
 }
 
+function openingRanges(hours: string) {
+  return hours.split(/[,;]/).map(parseTimeRange).filter((span): span is [number, number] => span !== null);
+}
+
+// HomeScreen passes a date shifted to Vietnam time, with UTC getters.
+export function isOpenAt(hours: string, localTime: Date): boolean {
+  if (localTime.getUTCDay() === 2 && /nghỉ thứ (ba|3)/i.test(hours)) return false;
+  if (/24\/7|cả ngày/i.test(hours)) return true;
+  const minutes = localTime.getUTCHours() * 60 + localTime.getUTCMinutes();
+  return openingRanges(hours).some(([a, b]) =>
+    a < b ? minutes >= a && minutes < b : minutes >= a || minutes < b);
+}
+
 /**
  * Kiểm tra xem một mục trong lịch trình có bị lệch giờ mở cửa của địa điểm không
  */
@@ -45,11 +58,17 @@ export function getItemHoursWarning(item: ItineraryItem, isVietnamese = true): s
   if (!place) return null;
 
   const slotRange = parseTimeRange(item.time);
-  const openRange = parseTimeRange(place.open_hours);
-  if (!slotRange || !openRange) return null;
+  const ranges = openingRanges(place.open_hours);
+  if (!slotRange || !ranges.length) return null;
 
   const [slotStart, slotEnd] = slotRange;
-  const [openStart, openEnd] = openRange;
+  if (ranges.length > 1) {
+    if (ranges.some(([a, b]) => slotStart >= a - 15 && slotEnd <= b + 15)) return null;
+    return isVietnamese
+      ? `Giờ tham quan: ${place.open_hours} (bạn đang xếp lúc ${item.time})`
+      : `Visiting hours: ${place.open_hours} (scheduled at ${item.time})`;
+  }
+  const [openStart, openEnd] = ranges[0];
 
   // Nếu đến trước giờ mở cửa hơn 15 phút
   if (slotStart < openStart - 15) {

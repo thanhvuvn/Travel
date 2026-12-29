@@ -1,6 +1,6 @@
 import { useCommunity } from '../context/CommunityContext';
 import { Chips, SwipeChoice, TripCountdown, useLocalList } from '../components/DiscoverTools';
-import { parseTimeRange } from '../utils/scheduleValidator';
+import { isOpenAt } from '../utils/scheduleValidator';
 import React, { useEffect, useState } from 'react';
 import {
   Image,
@@ -186,7 +186,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     const timer = setInterval(() => setNow(new Date(Date.now() + 7 * 3600000)), 60000);
     return () => clearInterval(timer);
   }, []);
-  const minutes = now.getUTCHours()*60 + now.getUTCMinutes();
   const liked = new Set(places.filter(p => isFavorite(p.id)).map(p => p.category));
   const distance = (p: Place) => calculateHaversineDistance(userCoords.lat,userCoords.lng,p.lat,p.lng);
   const score = (p: Place) => p.rating + Number(liked.has(p.category))*2 + Number(weatherCondition === 'rainy' && p.weather_suitability === 'indoor')*3;
@@ -194,12 +193,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const filteredPlaces = matches.filter(p => {
     if (selectedArea !== 'all' && p.area !== selectedArea || selectedCategory !== 'all' && p.category !== selectedCategory) return false;
     if (filters.includes(1) && p.avg_cost > 100000 || filters.includes(2) && p.rating < 4.5) return false;
-    if (filters.includes(0)) {
-      const span = parseTimeRange(p.open_hours);
-      if (!span) return /24\/7|cả ngày/i.test(p.open_hours);
-      const [a,b] = span;
-      return a < b ? minutes >= a && minutes < b : minutes >= a || minutes < b;
-    }
+    if (filters.includes(0)) return isOpenAt(p.open_hours, now);
     return true;
   });
   if (filters.includes(3) && isLiveGps) filteredPlaces.sort((a,b) => distance(a)-distance(b));
@@ -585,8 +579,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <View style={styles.imageWrapper}>
                     <Image source={{ uri: place.image }} style={styles.placeImage} />
                     <View style={styles.ratingBadge}>
-                      <Ionicons name="star" size={10} color="#F59E0B" />
-                      <Text style={styles.ratingText}>{place.rating}</Text>
+                      {place.review_count > 0 && <Ionicons name="star" size={10} color="#F59E0B" />}
+                      <Text style={styles.ratingText}>{place.review_count > 0 ? place.rating : isVietnamese ? 'Mới' : 'New'}</Text>
                     </View>
                     <TouchableOpacity style={styles.heartBtn} onPress={e => { e.stopPropagation(); handleHeart(place.id); }} hitSlop={8}>
                       {fav ? <FadeInView duration={170} slideOffset={5}><Ionicons name="heart" size={16} color="#F43F5E" /></FadeInView>
@@ -712,7 +706,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <Text style={[styles.nearbyDesc, { color: theme.textMuted }]} numberOfLines={1}>{item.description}</Text>
                   <View style={styles.nearbyFooter}>
                     <Text style={[styles.nearbyCost, { color: theme.emerald }]}>{formatCurrency(item.avg_cost)}</Text>
-                    <Text style={{ fontSize: 10, color: theme.amber }}>★ {item.rating} ({item.review_count})</Text>
+                    <Text style={{ fontSize: 10, color: theme.amber }}>{item.review_count > 0 ? `★ ${item.rating} (${item.review_count})` : isVietnamese ? 'Mới' : 'New'}</Text>
                   </View>
                 </View>
               </TouchableOpacity>
@@ -849,7 +843,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                             {p.name}
                           </Text>
                           <Text style={{ fontSize: 10, color: theme.textSub, marginTop: 2 }}>
-                            ★ {p.rating} ({p.review_count}) • {formatCurrency(p.avg_cost)} •{' '}
+                            {p.review_count > 0 ? `★ ${p.rating} (${p.review_count})` : isVietnamese ? 'Mới' : 'New'} • {formatCurrency(p.avg_cost)} •{' '}
                             {isVietnamese ? 'Mở:' : 'Open:'} {p.open_hours}
                           </Text>
                         </View>

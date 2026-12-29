@@ -207,11 +207,13 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
 
           <VisitButton place={place} />
           <View style={styles.ratingRow}>
-            <Ionicons name="star" size={14} color={theme.amber} />
-            <Text style={[styles.ratingVal, { color: theme.amber }]}>{place.rating}</Text>
-            <Text style={[styles.ratingCount, { color: theme.textSub }]}>
-              ({place.review_count} {isVietnamese ? 'đánh giá' : 'reviews'})
-            </Text>
+            {place.review_count > 0 && <Ionicons name="star" size={14} color={theme.amber} />}
+            <Text style={[styles.ratingVal, { color: theme.amber }]}>{place.review_count > 0 ? place.rating : isVietnamese ? 'Chưa có đánh giá' : 'No reviews yet'}</Text>
+            {place.review_count > 0 && (
+              <Text style={[styles.ratingCount, { color: theme.textSub }]}>
+                ({place.review_count} {isVietnamese ? 'đánh giá' : 'reviews'})
+              </Text>
+            )}
           </View>
 
           {/* INFO CARDS */}

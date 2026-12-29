@@ -8,7 +8,9 @@ Giai đoạn 1: [Chatbot Vivu AI, bản đồ và hướng dẫn cấu hình/ki�
 
 ## 1. Giới thiệu ứng dụng
 
-Bộ dữ liệu mẫu gồm 22 địa điểm tại Đà Nẵng và Hội An. Máy chủ đối chiếu các mã điểm do Gemini đề xuất với danh mục đang hiển thị. Giá và thời gian di chuyển là các giá trị ước tính.
+Bộ dữ liệu mẫu gồm 50 địa điểm, trong đó có 28 điểm ở Đà Nẵng và 22 điểm ở Hội An. Máy chủ đối chiếu các mã điểm do Gemini đề xuất với danh mục đang hiển thị. Giá và thời gian di chuyển là các giá trị ước tính.
+
+Nếu đã có bộ dữ liệu 22 điểm, chạy `npm.cmd run places:import` trong thư mục `backend` để bổ sung các điểm còn thiếu. Xem [danh sách điểm mới và nguồn tham khảo](docs/DIA_DIEM.md).
 
 ### Chức năng chính
 
@@ -62,7 +64,7 @@ Bộ dữ liệu mẫu gồm 22 địa điểm tại Đà Nẵng và Hội An. M
 Xem [hướng dẫn cài đặt](HUONG_DAN_CAI_DAT.md) để chạy trên Windows với PowerShell.
 
 - **Cài từ GitHub** — Tạo cơ sở dữ liệu trống, chạy 6 migration bằng `npx.cmd prisma migrate deploy` rồi chạy `npm.cmd run prisma:seed` với hai biến mật khẩu ở mục 8. Cách này không cần tệp SQL.
-- **Cài từ gói nộp** — Nếu có `VIVU_AI.sql`, khôi phục vào cơ sở dữ liệu mới theo mục 2. Tệp này đã có dữ liệu mẫu, nên bỏ qua bước seed.
+- **Cài từ gói nộp** — Nếu có `VIVU_AI.sql`, khôi phục vào cơ sở dữ liệu mới theo mục 2 rồi thêm các điểm mới ở mục 3. Bỏ qua bước seed.
 - **Cập nhật bản đã cài bằng Prisma Migrate** — Sau khi lấy mã mới, kiểm tra kết nối trong `backend/.env`, vào `backend` rồi chạy `npx.cmd prisma migrate deploy` và `npm.cmd run prisma:generate`. Migration mới thêm [cột ảnh cho đề xuất](backend/prisma/migrations/202612280001_suggestion_image/migration.sql) nếu cột này chưa tồn tại. Giữ nguyên dữ liệu hiện có.
 
 - Bản demo dùng Node.js 24, PostgreSQL 18 và Expo SDK 58.

@@ -1,4 +1,5 @@
 import { Area } from '@prisma/client';
+import { EXTRA_PLACES } from './extraPlaces';
 
 // Shared by the CLI seed and admin reset API; importing this file never writes to DB.
 export const SEED_PLACES = [
@@ -464,4 +465,5 @@ export const SEED_PLACES = [
     events: [],
     seasons: ['all'],
   },
+  ...EXTRA_PLACES,
 ];

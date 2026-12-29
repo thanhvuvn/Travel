@@ -12,6 +12,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:push": "prisma db push",
     "prisma:seed": "tsx prisma/seed.ts",
+    "places:import": "tsx prisma/importPlaces.ts",
     "prisma:studio": "prisma studio",
     "test": "tsc -p tsconfig.test.json && node --test .test-dist/tests/*.test.js"
   },
