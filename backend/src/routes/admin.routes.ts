@@ -1,4 +1,5 @@
 import { canRestoreSeed } from '../lib/deployment';
+import { changes } from '../lib/changes';
 import { storePhoto } from '../lib/placeImages';
 import { Router } from 'express';
 import { Prisma } from '@prisma/client';
@@ -9,6 +10,7 @@ import { asyncRoute, HttpError } from '../lib/http';
 
 const router = Router();
 router.use(requireAuth, requireAdmin);
+router.get('/changes', changes(true));
 
 router.post('/upload', asyncRoute(async (req, res) => {
   if (typeof req.body?.image !== 'string' || !req.body.image.startsWith('data:')) throw new HttpError(400, 'Thiếu tệp ảnh.');

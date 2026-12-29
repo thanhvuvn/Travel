@@ -1,4 +1,5 @@
 import helmet from 'helmet';
+import { changes } from './lib/changes';
 import { limit } from './middleware/limits';
 import { lanOrigins } from './lib/deployment';
 import adminRouter from './routes/admin.routes';
@@ -19,7 +20,9 @@ import statsRouter from './routes/stats.routes';
 
 const app = express();
 const production = process.env.NODE_ENV === 'production';
-if (process.env.TRUSTED_PROXY) app.set('trust proxy',process.env.TRUSTED_PROXY);
+// Use one hop only when the service is reachable exclusively through the platform proxy.
+const proxy = process.env.TRUSTED_PROXY;
+if (proxy) app.set('trust proxy', proxy === '1' ? 1 : proxy);
 app.disable('x-powered-by');
 app.use(helmet({
   crossOriginResourcePolicy:{policy:'cross-origin'},crossOriginOpenerPolicy:{policy:'same-origin-allow-popups'},
@@ -39,6 +42,7 @@ app.use(cors({ credentials:true, origin(origin, callback) {
   else callback(new HttpError(403, 'Origin không được phép.'));
 } }));
 app.use('/api',limit(450,1));
+app.get('/api/changes', changes(false));
 app.use(['/api/auth/login','/api/auth/google'],limit(15,15));
 app.use('/api/auth/register',limit(6,60));
 app.use('/api/ai',limit(25,1));
