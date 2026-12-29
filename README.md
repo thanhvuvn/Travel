@@ -1,100 +1,81 @@
-# 🌟 Vivu AI - Trợ Lý Du Lịch Thông Minh Đà Nẵng & Hội An
+# Vivu AI – Trợ lý du lịch Đà Nẵng và Hội An
 
-Ứng dụng đa nền tảng hỗ trợ lập lịch trình thông minh, khám phá điểm đến, trò chuyện tư vấn theo dữ liệu thật và nhận diện món ăn đặc sản tại **Đà Nẵng & Hội An** với sự đồng hành của **Google Gemini AI**.
+Vivu AI hỗ trợ tìm điểm đến, tạo lịch trình theo ngày và chia chi phí cho nhóm. Ứng dụng dùng chung mã nguồn cho web, Android và iOS.
 
 Giai đoạn 1: [Chatbot Vivu AI, bản đồ và hướng dẫn cấu hình/kiểm thử](docs/PHASE-1-VIVU-AI.md).
 
 ---
 
-## 📖 1. Giới Thiệu Ứng Dụng
+## 1. Giới thiệu ứng dụng
 
-**Vivu AI** được xây dựng nhằm giải quyết bài toán lên kế hoạch du lịch thực tế, loại bỏ tình trạng "AI bịa địa điểm" hoặc gợi ý những quán ăn đã ngừng hoạt động. Ứng dụng kết hợp giữa **22 địa điểm thật** (bao gồm **7 cây cầu biểu tượng của Đà Nẵng** với ảnh thật từ Wikimedia Commons), định vị GPS thực tế, dự báo thời tiết 16 ngày (Open-Meteo), thị giác máy tính (Gemini Vision AI) và hệ thống đóng góp từ cộng đồng.
+Bộ dữ liệu mẫu gồm 22 địa điểm tại Đà Nẵng và Hội An. Máy chủ đối chiếu các mã điểm do Gemini đề xuất với danh mục đang hiển thị. Giá và thời gian di chuyển là các giá trị ước tính.
 
-### ✨ Các Tính Năng Nổi Bật
+### Chức năng chính
 
-- 🫧 **Điều hướng Pearl Bar (Liquid Glass) & Bản đồ tương tác:**
-  - Thanh điều hướng thấu kính khúc xạ trượt mượt giữa 5 tab chính cùng nút `+` mở rộng 3 tác vụ nhanh (**Quét ảnh AI**, **Đề xuất quán**, **Lập lịch nhanh**).
-  - Bản đồ tương tác **Leaflet / OpenStreetMap** hiển thị toàn bộ 22 địa điểm và lộ trình tuyến theo ngày.
+- **Khám phá và bản đồ**
+  - Chuyển giữa các thẻ Khám phá, Tạo lịch, Lịch trình, Quét AI và Cá nhân.
+  - Xem địa điểm đang hiển thị và lộ trình từng ngày trên bản đồ.
 
-- 🌦️ **Thời tiết GPS thực tế (Glass Weather) & Lịch 16 ngày:**
-  - Thẻ thời tiết kính mờ tự động lấy tọa độ GPS thực tế từ Open-Meteo, chạm để chuyển đổi tức thì giữa **°C ↔ °F**.
-  - Chọn **Ngày đi / Ngày về** trực quan trên Calendar Modal kèm dự báo thời tiết 16 ngày.
+- **Thời tiết và ngày đi**
+  - Xem dự báo theo khu vực hoặc theo vị trí thiết bị sau khi cấp quyền. Dữ liệu thời tiết do Open-Meteo cung cấp.
+  - Chọn chuyến đi từ 1 đến 7 ngày. Dự báo chi tiết phụ thuộc vào dữ liệu trong 16 ngày tới.
 
-- 🤖 **Lập lịch trình AI, Chia tiền nhóm & Carbon Print:**
-  - **AI Grounding:** Sinh lịch trình từ dữ liệu thật 100%, tự động phát hiện và sửa xung đột giờ mở cửa, ước tính cước Grab / Xe máy theo khoảng cách Haversine.
-  - **Chatbot Trợ lý Vivu AI:** Hỏi đáp quán ăn, lịch trình, thời tiết theo thời gian thực và thêm thẳng địa điểm vào lịch.
-  - **Chia tiền nhóm (Split Bill):** Điều chỉnh số người (`1–50`), cộng chi phí phát sinh (khách sạn, thuê xe...) và xuất bảng chia tiền gửi Zalo/Messenger.
-  - **Carbon Print:** Phím cơ tương tác in phiếu dự trù chi phí đục lỗ chi tiết từng điểm dừng trong ngày.
+- **Lịch trình, trợ lý AI và chi phí**
+  - Ứng dụng cảnh báo khi giờ ghé không phù hợp với giờ mở cửa. Người dùng có thể yêu cầu sắp xếp lại các điểm hoặc thay địa điểm.
+  - Hỏi trợ lý về món ăn, ngân sách và địa điểm, sau đó thêm gợi ý phù hợp vào lịch.
+  - Chọn từ 1 đến 50 người, cộng các khoản chi chung và sao chép bảng chia tiền.
+  - In phiếu dự trù chi phí. Thành viên có thể lưu lịch, tạo liên kết chỉ đọc trong 7 ngày và thu hồi sớm.
 
-- 📸 **Nhận diện đặc sản (Gemini Vision AI):**
-  - Chụp ảnh hoặc chọn ảnh từ thư viện để AI nhận diện món ăn/danh thắng (Mì Quảng, Cao Lầu, Cầu Rồng...), xem giá tham khảo và gợi ý quán ăn gần nhất theo GPS.
+- **Nhận diện hình ảnh**
+  - Chụp hoặc tải ảnh để nhận diện món ăn, danh thắng và tìm địa điểm phù hợp. Kết quả của ảnh mẫu chỉ dùng để minh họa.
 
-- 👥 **Đóng góp cộng đồng kèm Ảnh thật + GPS:**
-  - Du khách **Đề xuất địa điểm mới** bắt buộc chụp/chọn ảnh thật và tự điền tọa độ GPS hiện tại để Admin kiểm duyệt.
-  - Đánh giá sao, yêu thích và báo quán đóng cửa / sai thông tin.
+- **Đóng góp của cộng đồng**
+  - Thành viên đề xuất địa điểm mới kèm ảnh thật. Có thể nhập cả hai tọa độ, lấy vị trí từ thiết bị hoặc để trống cả hai trường.
+  - Lưu địa điểm yêu thích, chấm sao, gửi nhận xét và báo địa điểm đã đóng cửa.
 
-- 🔐 **Xác thực Email & Google OAuth 2.1 PKCE:**
-  - Hỗ trợ đăng nhập/đăng ký bằng Email hoặc **Google OAuth 2.1 PKCE** đồng bộ trực tiếp với Supabase PostgreSQL.
+- **Đăng nhập**
+  - Đăng ký bằng email và mật khẩu. Đăng nhập Google cần cấu hình riêng. Quản trị viên đã bật xác thực hai bước phải nhập thêm mã khi đăng nhập.
 
-- 🛡️ **Cổng Quản trị viên (Admin Portal):**
-  - Điều hướng **Ginger Admin Tabs** đồng bộ giao diện Sáng/Tối.
-  - Quản lý CRUD 22 địa điểm kèm upload/xem trước ảnh, bật/tắt nạp AI (`is_active`), xuất CSV chuẩn UTF-8 BOM.
-  - Trung tâm kiểm duyệt 3 luồng (Đánh giá, Đề xuất kèm ảnh thật, Báo đóng cửa).
-  - Biểu đồ **Pulse Report** so sánh lưu lượng gọi AI giữa 2 tuần và chạm từng cột để xem chi tiết ngày.
+- **Quản trị**
+  - Quản lý tài khoản thành viên và xem lịch sử thao tác.
+  - Thêm, sửa, ẩn hoặc hiện địa điểm, tải ảnh, khôi phục các điểm mẫu và xuất CSV.
+  - Xử lý đánh giá, đề xuất và báo cáo đóng cửa. Địa điểm tạo từ đề xuất đã duyệt được tạm ẩn cho đến khi quản trị viên cho phép hiển thị.
+  - Theo dõi lượt gọi AI trong 7 ngày gần nhất, 7 ngày trước đó hoặc 30 ngày.
 
-- 🌓 **Đa nền tảng, Song ngữ & Accessibility:**
-  - Hỗ trợ **Song ngữ Việt – Anh (`VI ↔ EN`)**, **Light / Dark Mode** (mặc định Light Mode), **Reduced Motion**, điều hướng bàn phím và trình đọc màn hình.
+- **Tùy chọn giao diện**
+  - Chọn tiếng Việt hoặc tiếng Anh, chế độ sáng hoặc tối và giảm chuyển động.
 
 ---
 
-## 🛠️ 2. Công Nghệ Sử Dụng
+## 2. Công nghệ sử dụng
 
 - **Frontend / Mobile:** React Native (Expo SDK 58), TypeScript, React Context API, `react-native-webview` (Leaflet Map), `expo-image-picker`, `expo-crypto`.
 - **Backend API:** Node.js, Express, TypeScript, Prisma ORM v5.22, JWT, `bcryptjs`.
-- **Database & Auth:** PostgreSQL trên Supabase (OAuth 2.1 PKCE + REST API).
+- **Dữ liệu và xác thực** – PostgreSQL qua Prisma, JWT và cookie HttpOnly. Bản chạy cục bộ dùng PostgreSQL 18. Supabase là một lựa chọn triển khai.
 - **AI & Dữ liệu ngoài:** Google Gemini API (`gemini-3.5-flash-lite`), Open-Meteo API (thời tiết thực tế & dự báo 16 ngày).
-- **Nền tảng hỗ trợ:** Android, iOS (Expo Go) và Trình duyệt Web.
+- **Nền tảng** – Bản trình diễn chạy trên Expo Web. Đăng nhập Google trên điện thoại chưa được kiểm thử.
 
 ---
 
-## 🚀 3. Hướng Dẫn Cài Đặt & Chạy Ứng Dụng
+## 3. Cài đặt và kiểm thử
 
-### Yêu cầu tiên quyết
-- **Node.js** phiên bản 18 trở lên (khuyến nghị Node 20/22/24).
-- **npm** và tài khoản/CSDL **PostgreSQL (Supabase)**.
-- *(Khi test trên điện thoại)*: Cài ứng dụng **Expo Go** trên [Google Play (Android)](https://play.google.com/store/apps/details?id=host.exp.exponent) hoặc [App Store (iOS)](https://apps.apple.com/app/expo-go/id982107779).
+Xem [hướng dẫn cài đặt](HUONG_DAN_CAI_DAT.md) để chạy trên Windows với PowerShell.
 
-### Bước 1: Chạy Backend (`backend/`)
-```bash
-cd backend
-npm install
-npm run prisma:generate
-npm run dev
-```
-> Backend chạy tại `http://localhost:4000` (kiểm tra nhanh tại `/api/health`).
+- **Cài từ GitHub** — Tạo cơ sở dữ liệu trống, chạy 6 migration bằng `npx.cmd prisma migrate deploy` rồi chạy `npm.cmd run prisma:seed` với hai biến mật khẩu ở mục 8. Cách này không cần tệp SQL.
+- **Cài từ gói nộp** — Nếu có `VIVU_AI.sql`, khôi phục vào cơ sở dữ liệu mới theo mục 2. Tệp này đã có dữ liệu mẫu, nên bỏ qua bước seed.
+- **Cập nhật bản đã cài bằng Prisma Migrate** — Sau khi lấy mã mới, kiểm tra kết nối trong `backend/.env`, vào `backend` rồi chạy `npx.cmd prisma migrate deploy` và `npm.cmd run prisma:generate`. Migration mới thêm [cột ảnh cho đề xuất](backend/prisma/migrations/202612280001_suggestion_image/migration.sql) nếu cột này chưa tồn tại. Giữ nguyên dữ liệu hiện có.
 
-### Bước 2: Chạy Mobile / Web (`mobile/`)
-```bash
-cd mobile
-npm install
-```
-- **Chạy trên Trình duyệt Web:**
-  ```bash
-  npm run web
-  ```
-- **Chạy trên Điện thoại thật (Expo Go):**
-  ```bash
-  npx expo start -c
-  ```
+- Bản demo dùng Node.js 24, PostgreSQL 18 và Expo SDK 58.
+- Du khách dùng `dukhach@vivuai.vn` với mật khẩu `VivuUser@2026`.
+- Quản trị viên dùng `admin@vivuai.vn` với mật khẩu `VivuAdmin@2026`.
+- Chỉ dùng tài khoản trên trong CSDL thử nghiệm cục bộ. Không công khai máy chủ demo.
+- Khi chưa cấu hình Gemini, lịch trình có thể dùng thuật toán dự phòng. Màn hình quét có ảnh minh họa. Chat và quét ảnh thật cần dịch vụ AI.
 
----
+Sau khi hoàn tất thiết lập lần đầu, chạy `npm.cmd run dev` trong backend. Trong cửa sổ PowerShell tại mobile, đặt `$env:EXPO_PUBLIC_API_URL="http://localhost:4000/api"` rồi chạy `npm.cmd run web -- --port 8081`. Mở http://localhost:8081 để đăng nhập.
 
-## 🔑 4. Cấu hình & Kiểm thử
+## 4. API và tài liệu
 
-- Cấu hình biến môi trường theo [backend/.env.example](backend/.env.example) và `mobile/.env.example`.
-- Xem chi tiết [hướng dẫn backend](backend/README.md) và [tài liệu bàn giao core](docs/HOAN-BE-CORE.md).
-- Chạy kiểm thử tự động:
-  ```bash
-  cd backend && npm run build && npm test
-  cd mobile && npm run typecheck
-  ```
+- Có thể kiểm tra API tại [đường dẫn trạng thái](http://localhost:4000/api/health) và [danh sách địa điểm](http://localhost:4000/api/places). Bộ yêu cầu `VivuAI.postman_collection.json` đi kèm gói nộp.
+- [Biến môi trường API](backend/.env.example) và [biến môi trường ứng dụng](mobile/.env.example).
+- [Tài liệu backend](docs/HOAN-BE-CORE.md).
+- Kiểm thử bằng `npm test` trong backend và `npm run typecheck` trong mobile.
