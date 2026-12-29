@@ -140,6 +140,10 @@ Nếu dùng Supabase và thấy lỗi `tenant/user not found`, mở [Dashboard](
 
 Với cấu hình dùng chung pooler, đặt `DATABASE_URL` theo **Transaction pooler** (cổng 6543, giữ `pgbouncer=true` cho Prisma 5) và `DIRECT_URL` theo **Session pooler** (cổng 5432). Dùng cùng dự án cho cả hai. Giữ mật khẩu và chuỗi kết nối trong cấu hình riêng của máy chủ.
 
+Nếu dự án đã cấp tài khoản riêng cho ứng dụng, dùng tên đăng nhập dạng `vivu_backend.PROJECT_REF` trên cả hai cổng. Thay `PROJECT_REF` bằng mã dự án, dùng đúng mật khẩu của tài khoản này và mã hóa các ký tự đặc biệt trong mật khẩu theo định dạng URL. Xem mẫu kết nối SSL trong [backend/.env.example](backend/.env.example). Tài khoản chạy ứng dụng chỉ có quyền thao tác dữ liệu, nên các thay đổi cấu trúc bảng cần được triển khai riêng bằng tài khoản quản trị CSDL.
+
+Nếu dùng Supabase Auth, đặt `EXPO_PUBLIC_SUPABASE_URL` trong `mobile/.env` và `SUPABASE_AUTH_URL` trong `backend/.env` cùng trỏ đến URL API của dự án. Khai báo `SUPABASE_PUBLISHABLE_KEY` trong `backend/.env`. Đăng nhập Google qua Supabase cần bật nhà cung cấp Google và cấu hình URL chuyển hướng cho ứng dụng.
+
 Khởi động lại backend rồi mở `http://localhost:4000/api/places` để kiểm tra truy vấn dữ liệu. Đường dẫn `/api/health` chỉ kiểm tra máy chủ HTTP. Khi truy vấn thành công, chạy `npm.cmd run places:import` trong `backend` để bổ sung các địa điểm còn thiếu. Không nạp lại toàn bộ dữ liệu mẫu trên CSDL online.
 
 ## 7. Thử API với Postman
