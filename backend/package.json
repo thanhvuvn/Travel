@@ -26,7 +26,8 @@
     "google-auth-library": "^11.4.1",
     "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
-    "otpauth": "^9.6.0"
+    "otpauth": "^9.6.0",
+    "sharp": "^0.34.5"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",

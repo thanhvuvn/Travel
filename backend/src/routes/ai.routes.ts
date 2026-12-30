@@ -1,3 +1,4 @@
+import { bridgeInstructions, matchBridgeImage, resolveBridge } from '../lib/bridgeVision';
 import { Router, Request } from 'express';
 import { optionalAuth, aiQuota } from '../middleware/limits';
 import { Place } from '@prisma/client';
@@ -581,6 +582,7 @@ router.post(
 
     if (cleanBase64 && getGeminiConfig().enabled) {
       try {
+        const evidence = await matchBridgeImage(Buffer.from(cleanBase64,'base64')).catch(() => null);
         const placeHints = activePlaces.map((p) => ({
           id: p.id,
           name: p.name,
@@ -593,10 +595,12 @@ router.post(
             ? 'Bạn là chuyên gia ẩm thực và du lịch Đà Nẵng - Hội An (Vivu AI). Hãy viết toàn bộ nội dung trả về bằng TIẾNG VIỆT.'
             : 'You are a Da Nang - Hoi An culinary and travel expert (Vivu AI). Write all returned text fields in ENGLISH.',
           'Identify the dish or landmark shown in the photo (if the photo is captured from a screen or phone, ignore screen glare, moire, or browser UI and focus on the main food/landmark). Pay special attention to Central Vietnamese dishes such as Cao Lau (thick brownish chewy noodles, char siu pork slices, crispy square crackers, bean sprouts, dark sauce), Mi Quang (flat yellow/white noodles, shrimp/pork/frog, peanuts, sesame rice cracker), Banh Trang Cuon Thit Heo, Banh Mi Phuong, etc.',
-          'Write a concise description, cultural story, local dining/visiting tip, and pick the best matching place from this list:',
+          bridgeInstructions,
+          evidence ? 'Near-duplicate of a reference photo in the catalog: ' + evidence.id + '. Check this against visible structure.' : '',
+          'Write a concise description, cultural story and local tip. Choose only from this list:',
           JSON.stringify(placeHints),
           'Return strict JSON:',
-          '{"title":"...","confidence":95,"description":"...","story":"...","howToEat":"...","matchedPlaceId":"...","keywords":["..."]}',
+          '{"title":"...","bridgeFeature":"...","confidence":0,"description":"...","story":"...","howToEat":"...","matchedPlaceId":"...","keywords":["..."]}',
         ].join('\n');
 
         const gemini = await callGemini([
@@ -607,6 +611,7 @@ router.post(
         const parsed = parseJsonSafe<{
           title?: string;
           confidence?: number;
+          bridgeFeature?: string;
           description?: string;
           story?: string;
           howToEat?: string;
@@ -614,17 +619,28 @@ router.post(
           keywords?: string[];
         }>(gemini.text);
 
-        if (parsed.title) {
+        const title = typeof parsed.title === 'string' ? parsed.title.trim() : '';
+        const confidence = typeof parsed.confidence === 'number' && Number.isFinite(parsed.confidence)
+          ? Math.min(100,Math.max(0,Math.round(parsed.confidence))) : 0;
+        const bridge = resolveBridge(activePlaces, evidence, title,
+          parsed.bridgeFeature || '', parsed.matchedPlaceId || '', lang);
+        if (bridge && (evidence || confidence >= 70)) {
           result = {
-            title: parsed.title,
-            confidence: Math.min(99, Math.max(50, Math.round(Number(parsed.confidence) || 90))),
-            description: parsed.description || result.description,
-            story: parsed.story || result.story,
-            howToEat: parsed.howToEat || result.howToEat,
+            ...bridge, confidence: evidence ? Math.round(evidence.score*100) : confidence,
+            description: evidence
+              ? (lang === 'vi' ? 'Điểm hiển thị là độ tương đồng với ảnh mẫu. ' : 'The score measures similarity to the catalog photo. ') + bridge.description
+              : bridge.description,
+          };
+          source = 'gemini';
+        } else if (bridge === undefined && title && confidence > 0) {
+          result = {
+            title, confidence,
+            description: typeof parsed.description === 'string' ? parsed.description : '',
+            story: typeof parsed.story === 'string' ? parsed.story : '',
+            howToEat: typeof parsed.howToEat === 'string' ? parsed.howToEat : '',
             matchedPlace: findMatchedPlace(
-              activePlaces,
-              parsed.matchedPlaceId,
-              Array.isArray(parsed.keywords) ? parsed.keywords : [parsed.title]
+              activePlaces.filter(p => !/^Cầu /i.test(p.name)), parsed.matchedPlaceId,
+              Array.isArray(parsed.keywords) ? parsed.keywords.filter(k => typeof k === 'string') : [title]
             ),
           };
           source = 'gemini';
