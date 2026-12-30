@@ -9,7 +9,8 @@ import { usePlaces } from '../context/PlacesContext';
 import { useTheme } from '../context/ThemeContext';
 import { Place } from '../types';
 import { Alert } from '../utils/dialog';
-import { calculateHaversineDistance, formatDistance, useUserLocation } from '../utils/distance';
+import { roadDistance } from '../utils/roadDistance';
+import { formatDistance, useUserLocation } from '../utils/distance';
 import { formatCurrency } from '../utils/format';
 
 interface PlaceDetailScreenProps {
@@ -107,12 +108,7 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
 
   const { coords: userCoords } = useUserLocation();
   const fav = isFavorite(place.id);
-  const distance = calculateHaversineDistance(
-    userCoords.lat,
-    userCoords.lng,
-    place.lat,
-    place.lng
-  );
+  const distance = userCoords && roadDistance(userCoords,place);
 
   const handleFavorite = () => {
     if (!user) {
@@ -230,8 +226,8 @@ export const PlaceDetailScreen: React.FC<PlaceDetailScreenProps> = ({
             </View>
             <View style={[styles.infoCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <Ionicons name="navigate-outline" size={18} color={theme.accent} />
-              <Text style={[styles.infoLabel, { color: theme.textSub }]}>{isVietnamese ? 'Cách bạn' : 'Distance'}</Text>
-              <Text style={[styles.infoValue, { color: theme.text }]}>{formatDistance(distance)}</Text>
+              <Text style={[styles.infoLabel, { color: theme.textSub }]}>{isVietnamese ? 'Đường bộ' : 'By road'}</Text>
+              <Text style={[styles.infoValue, { color: theme.text }]}>{!userCoords ? (isVietnamese ? 'Chưa có GPS' : 'No GPS') : distance == null ? (isVietnamese ? 'Chưa có tuyến' : 'No route') : '≈ ' + formatDistance(distance)}</Text>
             </View>
           </View>
 

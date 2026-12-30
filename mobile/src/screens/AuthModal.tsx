@@ -20,6 +20,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { Alert } from '../utils/dialog';
+import { forgetGoogleRequest, googleRedirectUri, inExpoGo, readGoogleCode, rememberGoogleRequest } from '../services/googleRedirect';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -96,13 +97,13 @@ const AuthForm: React.FC = () => {
           .replace(/\//g, '_')
           .replace(/=+$/, '');
 
-        const redirectUri = AuthSession.makeRedirectUri({ scheme: 'vivuai', path: 'auth/callback' });
+        const redirectUri = googleRedirectUri();
         if (!SUPABASE_URL.startsWith('https://')) throw new Error();
         const authUrl = `${SUPABASE_URL}/auth/v1/authorize?provider=google&code_challenge=${encodeURIComponent(codeChallenge)}&code_challenge_method=s256&redirect_to=${encodeURIComponent(redirectUri)}`;
+        if (inExpoGo) await rememberGoogleRequest(codeVerifier);
         const response = await WebBrowser.openAuthSessionAsync(authUrl, redirectUri);
         if (response.type !== 'success') return;
-        if (response.url.split('?')[0] !== redirectUri) throw new Error();
-        const authCode = new URL(response.url).searchParams.get('code');
+        const authCode = readGoogleCode(response.url, redirectUri);
         if (!authCode) throw new Error();
         const result = await loginWithGoogle({authCode, codeVerifier, otp});
         if (!result.ok && result.error) setErrorMsg(result.error);
@@ -113,6 +114,7 @@ const AuthForm: React.FC = () => {
             : 'Could not open Google Sign-In. Please try again.'
         );
       } finally {
+        if (inExpoGo) await forgetGoogleRequest().catch(() => {});
         setSubmitting(false);
       }
       return;

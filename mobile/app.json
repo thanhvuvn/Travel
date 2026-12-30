@@ -1,9 +1,9 @@
 {
   "expo": {
-    "name": "mobile",
-    "slug": "mobile",
+    "name": "Vivu AI",
+    "slug": "vivu-ai-android-test",
     "scheme": "vivuai",
-    "version": "1.0.0",
+    "version": "1.0.6",
     "orientation": "portrait",
     "plugins": [
       [
@@ -25,12 +25,14 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#2563EB",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "vn.vivuai.travel.preview",
+      "versionCode": 7
     },
     "web": {
       "favicon": "./assets/favicon.png"

@@ -481,13 +481,14 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                   <ScalePress
                     style={[styles.autoFixBtn, { backgroundColor: theme.amber }]}
                     onPress={() => {
-                      optimizeDay(dayIndex);
-                      Alert.alert(
-                        isVietnamese ? 'Đã tối ưu!' : 'Optimized!',
-                        isVietnamese
-                          ? 'Đã tự động sắp xếp lại thứ tự các điểm theo khung giờ mở cửa hợp lý.'
-                          : 'Stops have been reordered to match valid opening hours.'
-                      );
+                      const fixed = optimizeDay(dayIndex);
+                      if (!fixed) {
+                        Alert.alert(isVietnamese ? 'Chưa thể sửa giờ' : 'No schedule found',
+                          isVietnamese ? 'Không đủ thời gian theo thứ tự hiện tại. Hãy đổi thứ tự hoặc chuyển một điểm sang ngày khác.' : 'Try reordering stops or moving one to another day.');
+                      } else {
+                        Alert.alert(isVietnamese ? 'Đã điều chỉnh giờ' : 'Times updated',
+                          isVietnamese ? 'Đã giữ nguyên thứ tự và thời lượng từng điểm, có tính thời gian di chuyển.' : 'Stop order and duration preserved, including time for travel.');
+                      }
                     }}
                   >
                     <Ionicons name="flash" size={11} color="#fff" />
@@ -585,6 +586,11 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                 slideOffset={12}
               >
                 {/* Dải nối lộ trình giữa 2 điểm: Grab / xe máy */}
+                {index > 0 && !travelOpts && (
+                  <Text style={{color:theme.textMuted,fontSize:12,paddingVertical:8}}>
+                    {isVietnamese ? 'Chưa có tuyến đường bộ · Kiểm tra đường đi trước khi khởi hành' : 'No road route · Check directions before leaving'}
+                  </Text>
+                )}
                 {travelOpts && (
                   <View
                     style={[
@@ -606,7 +612,7 @@ export const ItineraryScreen: React.FC<ItineraryScreenProps> = ({
                         { color: isFar ? theme.secondary : theme.textMuted },
                       ]}
                     >
-                      {travelOpts.roadKm.toFixed(1)} km • 🚗 Grab ~{travelOpts.carMinutes}
+                      ≈ {travelOpts.roadKm.toFixed(1)} km • 🚗 Grab ~{travelOpts.carMinutes}
                       {isVietnamese ? 'p' : 'm'} (~{formatShortMoney(travelOpts.carCost)}) • 🛵{' '}
                       {isVietnamese ? 'Xe máy' : 'Bike'} ~{travelOpts.bikeMinutes}
                       {isVietnamese ? 'p' : 'm'} (~{formatShortMoney(travelOpts.bikeCost)})

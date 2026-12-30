@@ -43,6 +43,9 @@ export async function apiRequest<T>(path: string, options: RequestInit & { timeo
   const version = sessionVersion;
   const signingIn = ['/auth/google','/auth/register','/auth/login'].includes(path);
   const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (options.signal?.aborted) cancel();
+  options.signal?.addEventListener('abort', cancel);
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const requestToken = token;
   try {
@@ -72,5 +75,8 @@ export async function apiRequest<T>(path: string, options: RequestInit & { timeo
   } catch (error) {
     if (error instanceof ApiError) throw error;
     throw new ApiError('Không thể kết nối máy chủ. Kiểm tra mạng và URL backend.', 0);
-  } finally { clearTimeout(timeout); }
+  } finally {
+    clearTimeout(timeout);
+    options.signal?.removeEventListener('abort', cancel);
+  }
 }

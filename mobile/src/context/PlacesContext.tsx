@@ -1,3 +1,4 @@
+import { useLiveChanges } from '../services/useLiveChanges';
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { apiRequest } from '../services/api';
 import { useAuth } from './AuthContext';
@@ -69,6 +70,18 @@ export const PlacesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return invalidate;
   }, [refreshPlaces, authLoading, user?.role, user?.id]);
 
+
+  const syncVisible = useCallback(async () => {
+    const version = requestVersion.current;
+    const [nextPlaces, nextReviews] = await Promise.all([
+      apiRequest<Place[]>('/places'), apiRequest<Review[]>('/reviews'),
+    ]);
+    if (version !== requestVersion.current) throw new Error('Refresh superseded');
+    setPlaces(nextPlaces);
+    setReviews(nextReviews);
+    setError(null);
+  }, []);
+  useLiveChanges('/changes', !authLoading && user?.role !== 'admin', syncVisible);
 
   async function send(request: Promise<{success:boolean; message?:string}>) {
     const result = await request;

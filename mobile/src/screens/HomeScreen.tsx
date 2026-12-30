@@ -4,6 +4,7 @@ import { isOpenAt } from '../utils/scheduleValidator';
 import React, { useEffect, useState } from 'react';
 import {
   Image,
+  Linking,
   Modal,
   RefreshControl,
   ScrollView,
@@ -24,7 +25,8 @@ import { FadeInView, ScalePress } from '../components/AnimatedUI';
 import { Area, Category, Place, WeatherInfo } from '../types';
 import { fetchWeatherAtCoords } from '../services/weatherService';
 import { Alert } from '../utils/dialog';
-import { calculateHaversineDistance, formatDistance, useUserLocation } from '../utils/distance';
+import { roadDistance } from '../utils/roadDistance';
+import { formatDistance, useUserLocation } from '../utils/distance';
 import { formatCurrency } from '../utils/format';
 import { MOCK_TRAVEL_EVENTS } from '../data/mockEvents';
 import { MOCK_SPECIALTIES, SpecialtyDish } from '../data/mockSpecialties';
@@ -86,13 +88,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [selectedDish, setSelectedDish] = useState<SpecialtyDish | null>(null);
-  const { coords: userCoords, isLiveGps, refreshLocation } = useUserLocation();
+  const { coords: userCoords, isLiveGps, gpsState, refreshLocation } = useUserLocation();
   const [gpsWeather, setGpsWeather] = useState<WeatherInfo | null>(null);
 
   const activeWeatherArea: Area = selectedArea === 'hoian' ? 'hoian' : 'danang';
 
   useEffect(() => {
-    if (!isLiveGps) return;
+    if (!userCoords) return;
     let mounted = true;
     void fetchWeatherAtCoords(userCoords.lat, userCoords.lng, activeWeatherArea).then((info) => {
       if (mounted && info) {
@@ -102,14 +104,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return () => {
       mounted = false;
     };
-  }, [isLiveGps, userCoords.lat, userCoords.lng, activeWeatherArea]);
+  }, [userCoords, activeWeatherArea]);
 
   const refreshing = isLoading;
   const handleRefresh = () => {
     void refreshPlaces();
     void refreshWeather();
     refreshLocation();
-    if (isLiveGps) {
+    if (userCoords) {
       void fetchWeatherAtCoords(userCoords.lat, userCoords.lng, activeWeatherArea).then((info) => {
         if (info) {
           setGpsWeather(info);
@@ -187,7 +189,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return () => clearInterval(timer);
   }, []);
   const liked = new Set(places.filter(p => isFavorite(p.id)).map(p => p.category));
-  const distance = (p: Place) => calculateHaversineDistance(userCoords.lat,userCoords.lng,p.lat,p.lng);
+  const distances = React.useMemo(() => {
+    const result = new Map<string, number>();
+    if (userCoords) {
+      for (const place of places) {
+        const km = roadDistance(userCoords, place);
+        if (km != null) result.set(place.id,km);
+      }
+    }
+    return result;
+  }, [places,userCoords]);
+  const distance = (p:Place) => distances.get(p.id) ?? Infinity;
   const score = (p: Place) => p.rating + Number(liked.has(p.category))*2 + Number(weatherCondition === 'rainy' && p.weather_suitability === 'indoor')*3;
   const matches = places.filter(p => p.is_active && fold([p.name,p.type,...p.tags].join(' ')).includes(q));
   const filteredPlaces = matches.filter(p => {
@@ -201,12 +213,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   if (filters.includes(5)) filteredPlaces.sort((a,b) => score(b)-score(a));
   const choices = filteredPlaces.filter(p => !isFavorite(p.id));
   const choice = choices[skip % choices.length];
-  const nearbyPlaces = places
-    .filter((p) => p.is_active)
-    .map((p) => ({
-      ...p,
-      distance: calculateHaversineDistance(userCoords.lat, userCoords.lng, p.lat, p.lng),
-    }))
+  const nearbyPlaces = !userCoords ? [] : places
+    .filter(p => p.is_active && distances.has(p.id))
+    .map(p => ({ ...p, distance: distance(p) }))
     .sort((a, b) => a.distance - b.distance)
     .slice(0, 5);
 
@@ -534,7 +543,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <View style={{ marginHorizontal: 16, marginBottom: 10 }}>
           <Chips choices={labels} active={filters.map(i => labels[i])} pick={text => {
             const n = labels.indexOf(text);
-            if (n === 3 && !isLiveGps) { refreshLocation(); return; }
+            if (n === 3 && !isLiveGps && !filters.includes(3)) { void refreshLocation().then(point => { if (point) setFilters(old => [...old.filter(i => i < 3),3]); }); return; }
             setFilters(old => old.includes(n) ? old.filter(i => i !== n) : [...old.filter(i => n < 3 || i < 3), n]);
           }} />
           {filters.includes(5) && choice && <SwipeChoice place={choice} skip={() => setSkip(i => i+1)}
@@ -655,23 +664,25 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <TouchableOpacity onPress={refreshLocation}>
             <Text style={[styles.sectionCount, { color: isLiveGps ? theme.emerald : theme.textMuted, fontWeight: '700' }]}>
               {isLiveGps
-                ? '• GPS LIVE'
+                ? '• GPS'
                 : isVietnamese
-                ? '• Lấy GPS thật'
-                : '• Enable Live GPS'}
+                ? 'Bật định vị'
+                : 'Enable location'}
             </Text>
           </TouchableOpacity>
         </View>
 
-        {sim.gpsDenied ? (
+        {sim.gpsDenied || !userCoords ? (
           <View style={[styles.emptyCard, { backgroundColor: theme.surface, borderColor: theme.border, marginHorizontal: 16 }]}>
             <Ionicons name="location-outline" size={36} color={theme.rose} />
             <Text style={[styles.emptyTitle, { color: theme.text }]}>
-              {isVietnamese ? 'Chưa cấp quyền vị trí' : 'Location permission denied'}
+              {gpsState === 'disabled' ? (isVietnamese ? 'Định vị đang tắt' : 'Location is off')
+                : gpsState === 'inaccurate' ? (isVietnamese ? 'Tín hiệu vị trí chưa chính xác' : 'Location too imprecise')
+                : gpsState === 'loading' ? (isVietnamese ? 'Đang lấy vị trí…' : 'Locating…') : (isVietnamese ? 'Chưa có vị trí chính xác' : 'Precise location unavailable')}
             </Text>
             <Text style={[styles.emptyDesc, { color: theme.textMuted }]}>
               {isVietnamese
-                ? 'Vivu AI cần quyền truy cập GPS để hiển thị địa điểm gần bạn. Bạn vẫn có thể duyệt danh sách ở trên.'
+                ? 'Bật Vị trí và cho phép Vivu AI dùng vị trí chính xác khi mở ứng dụng. Nếu đã từ chối, hãy kiểm tra quyền trong Cài đặt.'
                 : 'Vivu AI needs GPS access to display places near you. You can still browse all places above.'}
             </Text>
             <TouchableOpacity
@@ -682,12 +693,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               }}
             >
               <Text style={[styles.emptyBtnText, { color: '#fff' }]}>
-                {isVietnamese ? 'Cấp quyền vị trí' : 'Grant location access'}
+                {isVietnamese ? 'Lấy vị trí của tôi' : 'Grant location access'}
               </Text>
             </TouchableOpacity>
           </View>
         ) : (
           <View style={{ paddingHorizontal: 16, gap: 10 }}>
+            <Text style={{ color:theme.textMuted, fontSize:12 }}>
+              {nearbyPlaces.length
+                ? (isVietnamese ? 'Quãng đường ước tính theo đường bộ' : 'Estimated road distance')
+                : (isVietnamese ? 'Chưa tìm thấy đường trong vùng Đà Nẵng – Hội An.' : 'No route in the Da Nang – Hoi An area.')}
+            </Text>
+            <Text style={{color:theme.textMuted,fontSize:11}} onPress={() => void Linking.openURL('https://www.openstreetmap.org/copyright')}>© OpenStreetMap contributors · ODbL</Text>
             {nearbyPlaces.map((item) => (
               <TouchableOpacity
                 key={'nearby-' + item.id}
@@ -700,7 +717,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <View style={styles.nearbyHeaderRow}>
                     <Text style={[styles.nearbyName, { color: theme.text }]} numberOfLines={1}>{item.name}</Text>
                     <View style={[styles.distanceBadge, { backgroundColor: theme.emeraldLight }]}>
-                      <Text style={[styles.distanceText, { color: theme.emerald }]}>{formatDistance(item.distance)}</Text>
+                      <Text style={[styles.distanceText, { color: theme.emerald }]}>≈ {formatDistance(item.distance)}</Text>
                     </View>
                   </View>
                   <Text style={[styles.nearbyDesc, { color: theme.textMuted }]} numberOfLines={1}>{item.description}</Text>

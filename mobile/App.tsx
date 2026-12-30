@@ -33,10 +33,11 @@ function MainApp() {
   const { isVietnamese } = useLanguage();
   const { role, user, logout, openAuthModal, isAuthModalVisible, authModalInitialTab } = useAuth();
 
-  const { refreshPlaces } = usePlaces();
+  const { refreshPlaces, places } = usePlaces();
   const [currentTab, setCurrentTab] = useState<MainTab>('home');
   const [plannerVisited, setPlannerVisited] = useState(false);
-  const [detailPlace, setDetailPlace] = useState<Place | null>(null);
+  const [openedPlace, setDetailPlace] = useState<Place | null>(null);
+  const detailPlace = openedPlace && (places.find(p => p.id === openedPlace.id) ?? (places.length ? null : openedPlace));
   const [adminPreviewCustomerApp, setAdminPreviewCustomerApp] = useState(false);
   const [quickSuggestOpen, setQuickSuggestOpen] = useState(false);
 

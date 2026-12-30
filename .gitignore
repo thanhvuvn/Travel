@@ -39,3 +39,36 @@ Thumbs.db
 .test-dist/
 
 backend/var/place-images/
+
+
+# Local credentials, Android signing and Supabase CLI state
+.env.*
+!.env.example
+*.apk
+*.aab
+*.keystore
+*.pem
+*.pfx
+*.der
+*.crt
+credentials.json
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+*.dump
+*.backup
+/supabase/.temp/
+/supabase/.branches/
+
+# Submission files and machine-specific LAN test launcher
+/NOP_VIVU_AI/
+/CuoiKiDaNenTang.doc
+/LINK_NOP_BAI_VIVU_AI.txt
+/VivuAI.postman_collection.json
+/VIVU_AI.sql
+/CHAY_SERVER_APK.cmd
+/backend/start-android-test.cjs
+/docs/*.docx
+/docs/*.pdf
+/docs/*.pptx
+/docs/*.mp4

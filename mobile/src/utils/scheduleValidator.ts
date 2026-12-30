@@ -1,5 +1,5 @@
 import { ItineraryDay, ItineraryItem } from '../types';
-import { calculateHaversineDistance } from './distance';
+import { roadDistance } from './roadDistance';
 import { formatCurrency } from './format';
 
 export interface ScheduleWarning {
@@ -29,7 +29,7 @@ export function parseTimeRange(rangeStr: string): [number, number] | null {
   if (!rangeStr || rangeStr.toLowerCase().includes('cả ngày')) {
     return null;
   }
-  const parts = rangeStr.split('-');
+  const parts = rangeStr.split(/[-–—]/);
   if (parts.length < 2) return null;
   const start = parseMinutes(parts[0]);
   const end = parseMinutes(parts[1]);
@@ -61,30 +61,53 @@ export function getItemHoursWarning(item: ItineraryItem, isVietnamese = true): s
   const ranges = openingRanges(place.open_hours);
   if (!slotRange || !ranges.length) return null;
 
-  const [slotStart, slotEnd] = slotRange;
-  if (ranges.length > 1) {
-    if (ranges.some(([a, b]) => slotStart >= a - 15 && slotEnd <= b + 15)) return null;
-    return isVietnamese
-      ? `Giờ tham quan: ${place.open_hours} (bạn đang xếp lúc ${item.time})`
-      : `Visiting hours: ${place.open_hours} (scheduled at ${item.time})`;
-  }
-  const [openStart, openEnd] = ranges[0];
+  const [start,end] = slotRange;
+  if (windows(place.open_hours).some(([a,b]) => start >= a && end <= b && end > start)) return null;
+  return isVietnamese
+    ? 'Giờ mở cửa ' + place.open_hours + ' (lịch hiện tại ' + item.time + ')'
+    : 'Open ' + place.open_hours + ' (scheduled ' + item.time + ')';
+}
 
-  // Nếu đến trước giờ mở cửa hơn 15 phút
-  if (slotStart < openStart - 15) {
-    return isVietnamese
-      ? `Quán mở cửa lúc ${place.open_hours} (bạn đang xếp lúc ${item.time})`
-      : `Opens ${place.open_hours} (scheduled at ${item.time})`;
-  }
+function windows(hours: string): [number,number][] {
+  const spans = openingRanges(hours);
+  if (!spans.length) return [[0,1440]];
+  return spans.flatMap(([a,b]): [number,number][] => a < b ? [[a,b]] : [[0,b],[a,1440]]);
+}
 
-  // Nếu kết thúc sau giờ đóng cửa hơn 15 phút
-  if (slotEnd > openEnd + 15) {
-    return isVietnamese
-      ? `Điểm này đóng cửa lúc ${place.open_hours.split('-')[1]?.trim()} (bạn đang xếp lúc ${item.time})`
-      : `Closes at ${place.open_hours.split('-')[1]?.trim()} (scheduled at ${item.time})`;
-  }
+function clock(mins: number) {
+  return [Math.floor(mins / 60), mins % 60].map(n => String(n).padStart(2,'0')).join(':');
+}
 
-  return null;
+// Bound each stop by the latest feasible arrival at the next one, then
+// choose the closest original start compatible with travel and opening hours.
+export function repairHours(items: ItineraryItem[]): ItineraryItem[] | null {
+  const spans = items.map(item => parseTimeRange(item.time));
+  const bounds: [number,number][][] = [];
+  const gaps = items.map((item,i) => i === 0 ? 0 : estimateTravelBetween(items[i-1],item)?.minutes ?? 15);
+  let deadline = 1440;
+  for (let i=items.length-1; i>=0; i--) {
+    const slot = spans[i];
+    if (!slot || slot[1] <= slot[0]) return null;
+    const duration = slot[1]-slot[0];
+    bounds[i] = windows(items[i].place?.open_hours ?? '')
+      .map(([a,b]): [number,number] => [Math.max(a,Math.min(360,slot[0])),Math.min(b,deadline)-duration])
+      .filter(([a,b]) => a <= b);
+    if (!bounds[i].length) return null;
+    deadline = Math.max(...bounds[i].map(([,b]) => b)) - gaps[i];
+  }
+  const result: ItineraryItem[] = [];
+  let end = 0;
+  for (const [i,item] of items.entries()) {
+    const [wanted,finish] = spans[i]!;
+    const earliest = end + gaps[i];
+    const starts = bounds[i].filter(([,b]) => b >= earliest)
+      .map(([a,b]) => Math.max(earliest,a,Math.min(wanted,b)));
+    if (!starts.length) return null;
+    const start = starts.sort((a,b) => Math.abs(a-wanted)-Math.abs(b-wanted))[0];
+    end = start + finish - wanted;
+    result.push({...item,time:clock(start)+' - '+clock(end)});
+  }
+  return result;
 }
 
 /**
@@ -95,13 +118,8 @@ export function estimateTravelBetween(
   currItem?: ItineraryItem
 ): { roadKm: number; minutes: number } | null {
   if (!prevItem?.place || !currItem?.place) return null;
-  const airKm = calculateHaversineDistance(
-    prevItem.place.lat,
-    prevItem.place.lng,
-    currItem.place.lat,
-    currItem.place.lng
-  );
-  const roadKm = Math.max(0.3, airKm * 1.28); // Hệ số đường bộ thực tế
+  const roadKm = roadDistance(prevItem.place,currItem.place);
+  if (roadKm == null) return null;
   const avgSpeedKmh = roadKm > 12 ? 32 : 24; // Tốc độ trung bình nội đô vs ngoại ô
   const minutes = Math.max(3, Math.round((roadKm / avgSpeedKmh) * 60));
   return { roadKm, minutes };

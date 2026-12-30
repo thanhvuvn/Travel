@@ -56,6 +56,21 @@ test('core HTTP contracts, authentication and authorization', async t => {
   const admin = signToken('admin');
   const user = signToken('user');
   try {
+    await t.test('live changes isolate moderation and wake waiting clients', async () => {
+      const original = prisma.$queryRaw;
+      let publicVersion = 'one';
+      patch(prisma, '$queryRaw', async (_template: TemplateStringsArray, query: {sql:string}) =>
+        [{version:query.sql.includes('suggestions') ? 'private' : publicVersion}]);
+      try {
+        assert.equal((await call('/admin/changes')).status,401);
+        assert.equal((await call('/admin/changes','GET',undefined,user)).status,403);
+        assert.equal((await call('/admin/changes','GET',undefined,admin)).body.data.version,'private');
+        assert.equal((await call('/changes')).body.data.version,'one');
+        const waiting = call('/changes?since=one');
+        publicVersion = 'two';
+        assert.equal((await waiting).body.data.version,'two');
+      } finally { prisma.$queryRaw = original; }
+    });
     await t.test('logout invalidates exactly one session and contributions require authentication',async()=>{
       const token=signToken('user');
       assert.equal((await call('/auth/logout','POST',{},token)).status,200);

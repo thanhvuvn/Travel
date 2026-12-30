@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
+import { inExpoGo, resumeGoogleRequest } from '../services/googleRedirect';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiError, apiRequest, onInvalidSession, restoreToken, saveToken } from '../services/api';
 
@@ -46,13 +47,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
     void saveToken(null).catch(() => {});
   };
+  const authenticate = React.useCallback(async (path: string, body: object): Promise<AuthResult> => {
+    const version = ++generation.current;
+    try {
+      const result = await apiRequest<{ token?: string; user: UserProfile }>(path, { method: 'POST', body: JSON.stringify(body) });
+      if (version !== generation.current) return { ok: false, error: 'Yêu cầu đã hủy.' };
+      if (Platform.OS !== 'web' && !result.token) throw new Error('Phiên không hợp lệ.');
+      await saveToken(Platform.OS === 'web' ? 'cookie' : result.token!);
+      setUser(result.user);
+      setIsAuthModalVisible(false);
+      return { ok: true };
+    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'Không thể đăng nhập.' }; }
+  }, []);
   useEffect(() => {
     let mounted = true;
     const version = generation.current;
     onInvalidSession(clearSession);
     (async () => {
       try {
-        if (await restoreToken()) {
+        const token = await restoreToken();
+        if (!token && inExpoGo && mounted) {
+          const pending = await resumeGoogleRequest(await Linking.getInitialURL());
+          if (pending && mounted && version === generation.current) {
+            const result = await authenticate('/auth/google', pending);
+            if (!result.ok && mounted) setIsAuthModalVisible(true);
+            return;
+          }
+        }
+        if (token) {
           const profile = await apiRequest<UserProfile>('/auth/me');
           if (mounted && version === generation.current) setUser(profile);
         }
@@ -65,7 +87,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       finally { if (mounted) setIsLoading(false); }
     })();
     return () => { mounted = false; onInvalidSession(undefined); };
-  }, []);
+  }, [authenticate]);
   const reconnect = React.useCallback(async () => {
     if (!offlineOwner || user) return;
     const version = generation.current;
@@ -86,18 +108,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (Platform.OS === 'web') window.removeEventListener('online', reconnect);
     };
   }, [offlineOwner, user, reconnect]);
-  const authenticate = async (path: string, body: object): Promise<AuthResult> => {
-    const version = ++generation.current;
-    try {
-      const result = await apiRequest<{ token?: string; user: UserProfile }>(path, { method: 'POST', body: JSON.stringify(body) });
-      if (version !== generation.current) return { ok: false, error: 'Yêu cầu đã hủy.' };
-      if (Platform.OS !== 'web' && !result.token) throw new Error('Phiên không hợp lệ.');
-      await saveToken(Platform.OS === 'web' ? 'cookie' : result.token!);
-      setUser(result.user);
-      setIsAuthModalVisible(false);
-      return { ok: true };
-    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'Không thể đăng nhập.' }; }
-  };
   const loginWithGoogle: AuthContextValue['loginWithGoogle'] = async tokens => {
     setIsGoogleSigningIn(true);
     try { return await authenticate('/auth/google', tokens); }

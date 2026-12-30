@@ -32,7 +32,7 @@ export const SuggestPlaceModal: React.FC<Props> = ({ visible, onClose }) => {
   const { isVietnamese } = useLanguage();
   const { user } = useAuth();
   const { addSuggestion } = usePlaces();
-  const { coords, isLiveGps, refreshLocation } = useUserLocation();
+  const { isLiveGps, refreshLocation } = useUserLocation();
 
   const categories: { key: Category; label: string }[] = [
     { key: 'food', label: isVietnamese ? '🍜 Ẩm thực' : '🍜 Food' },
@@ -114,8 +114,9 @@ export const SuggestPlaceModal: React.FC<Props> = ({ visible, onClose }) => {
     }
   };
 
-  const fillCurrentGps = () => {
-    refreshLocation();
+  const fillCurrentGps = async () => {
+    const coords = await refreshLocation();
+    if (!coords) return Alert.alert(isVietnamese ? 'Hãy bật vị trí chính xác rồi thử lại.' : 'Enable precise location and retry.');
     setLat(coords.lat.toFixed(5));
     setLng(coords.lng.toFixed(5));
   };

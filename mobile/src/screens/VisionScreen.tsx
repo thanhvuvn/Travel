@@ -18,7 +18,8 @@ import { MOCK_SPECIALTIES, VisionSampleKey } from '../data/mockSpecialties';
 import { Alert } from '../utils/dialog';
 import * as ImagePicker from 'expo-image-picker';
 import { analyzeVision, VisionAnalysisResponse } from '../services/aiApi';
-import { calculateHaversineDistance, formatDistance, useUserLocation } from '../utils/distance';
+import { roadDistance } from '../utils/roadDistance';
+import { formatDistance, useUserLocation } from '../utils/distance';
 import { formatCurrency } from '../utils/format';
 
 interface VisionScreenProps {
@@ -61,7 +62,6 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
         name: string;
         address: string;
         cost: string;
-        distance: string;
       };
     }
   > = {
@@ -79,7 +79,6 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
         name: 'Mì Quảng Bà Mua',
         address: '19 Trần Bình Trọng, Hải Châu, Đà Nẵng',
         cost: '45.000đ - 65.000đ',
-        distance: '450m',
       },
     },
     caolau: {
@@ -96,7 +95,6 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
         name: 'Cao Lầu Thanh Hội An',
         address: '26 Thái Phiên, Minh An, Hội An',
         cost: '40.000đ - 55.000đ',
-        distance: '650m',
       },
     },
     banhtrangthitheo: {
@@ -113,7 +111,6 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
         name: 'Đặc Sản Trần (Bánh Tráng Cuốn Thịt Heo)',
         address: '04 Lê Duẩn, Hải Châu, Đà Nẵng',
         cost: '120.000đ - 160.000đ',
-        distance: '900m',
       },
     },
     banhmiphuong: {
@@ -130,7 +127,6 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
         name: 'Bánh Mì Phượng Hội An',
         address: '2B Phan Chu Trinh, Minh An, Hội An',
         cost: '30.000đ - 45.000đ',
-        distance: '500m',
       },
     },
     caurong: {
@@ -148,11 +144,13 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
         name: 'Cầu Rồng Phun Lửa',
         address: 'Bắc Mỹ Phú, Sơn Trà, Đà Nẵng',
         cost: isVietnamese ? 'Miễn phí' : 'Free',
-        distance: '1.2km',
       },
     },
   };
 
+  const photo = React.useRef<{imageBase64:string; mimeType:string} | null>(null);
+  const [scanError, setScanError] = useState('');
+  const recognized = !!customImageUri && analysis?.source === 'gemini' && analysis.confidence > 0;
   const currentSample = sampleImages[activeVisionSample] ?? sampleImages.miquang;
 
   const handleAdd = () => {
@@ -232,7 +230,10 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
   }
 
   const scanSample = async (key: VisionSampleKey) => {
+    if (isScanning) return;
+    setAnalysis(null);
     setActiveVisionSample(key);
+    photo.current = null;
     setCustomImageUri(null);
     setIsScanning(true);
     try {
@@ -245,7 +246,22 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
     }
   };
 
+  const analyzePhoto = async () => {
+    if (!photo.current || isScanning) return;
+    setIsScanning(true);
+    setScanError('');
+    setAnalysis(null);
+    try {
+      const result = await analyzeVision({ ...photo.current, lang: isVietnamese ? 'vi' : 'en' });
+      if (result.source === 'gemini' && result.confidence > 0) setAnalysis(result);
+      else setScanError(isVietnamese ? 'Chưa có kết quả từ Gemini. Thử quét lại hoặc chọn ảnh rõ hơn.' : 'No result from Gemini. Try again or choose a clearer photo.');
+    } catch (e) {
+      setScanError(e instanceof Error ? e.message : 'Không thể phân tích ảnh.');
+    } finally { setIsScanning(false); }
+  };
+
   const scanPickedImage = async (useCamera: boolean) => {
+    if (isScanning) return;
     try {
       const permission = useCamera
         ? await ImagePicker.requestCameraPermissionsAsync()
@@ -257,22 +273,18 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
       const result = useCamera
         ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], allowsEditing: true, quality: 0.45, base64: true })
         : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, quality: 0.45, base64: true });
-      if (result.canceled || !result.assets[0]?.base64) return;
+      if (result.canceled) return;
       const asset = result.assets[0];
+      if (!asset?.base64) throw new Error(isVietnamese ? 'Không đọc được ảnh. Hãy chọn lại.' : 'Unable to read image.');
+      const imageBase64 = asset.base64.replace(/^data:image\/[^;]+;base64,/, '');
+      if (imageBase64.length > 5100000) throw new Error(isVietnamese ? 'Ảnh quá lớn. Hãy cắt gọn hoặc chọn ảnh nhỏ hơn.' : 'Crop the photo or use a smaller image.');
+      const mimeType = imageBase64.startsWith('/9j/') ? 'image/jpeg' :
+        imageBase64.startsWith('iVBOR') ? 'image/png' : asset.mimeType || 'image/jpeg';
+      photo.current = {imageBase64,mimeType};
       setCustomImageUri(asset.uri);
-      setAnalysis(null);
-      setIsScanning(true);
-      setAnalysis(
-        await analyzeVision({
-          imageBase64: asset.base64 ?? undefined,
-          mimeType: asset.mimeType ?? 'image/jpeg',
-          lang: isVietnamese ? 'vi' : 'en',
-        })
-      );
+      await analyzePhoto();
     } catch (error) {
       Alert.alert(isVietnamese ? 'Không thể phân tích ảnh' : 'Could not analyze image', error instanceof Error ? error.message : 'Please try again.');
-    } finally {
-      setIsScanning(false);
     }
   };
 
@@ -322,19 +334,21 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
               </View>
             ) : (
               <View style={styles.scanningRow}>
-                <Ionicons name="checkmark-circle" size={14} color="#10B981" />
-                <Text style={styles.scanStatusText}>{t('vision_done')}</Text>
+                <Ionicons name={recognized ? 'checkmark-circle' : customImageUri ? 'alert-circle' : 'images-outline'} size={14} color={recognized ? '#10B981' : '#fff'} />
+                <Text style={styles.scanStatusText}>{recognized ? t('vision_done') : customImageUri
+                  ? (isVietnamese ? 'Chưa nhận diện được' : 'Not recognized')
+                  : (isVietnamese ? 'Ảnh mẫu' : 'Sample photo')}</Text>
               </View>
             )}
           </View>
         </View>
 
         <View style={styles.sampleSwitcherSection}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', rowGap: 8, alignItems: 'center', marginBottom: 10 }}>
             <Text style={[styles.switcherLabel, { color: theme.textSub, marginBottom: 0 }]}>
               {t('vision_pick_sample')}
             </Text>
-            <View style={{ flexDirection: 'row', gap: 14 }}>
+            <View style={{ flexDirection: 'row', gap: 18, paddingVertical: 5 }}>
               <TouchableOpacity onPress={() => scanPickedImage(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                 <Ionicons name="camera-outline" size={13} color={theme.primaryLight} />
                 <Text style={{ fontSize: 10, fontWeight: '700', color: theme.primaryLight }}>{isVietnamese ? 'Chụp ảnh' : 'Take photo'}</Text>
@@ -353,7 +367,7 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
           >
             {sampleKeys.map((key) => {
               const item = sampleImages[key];
-              const isSelected = activeVisionSample === key;
+              const isSelected = !customImageUri && activeVisionSample === key;
               return (
                 <ScalePress
                   key={key}
@@ -399,7 +413,12 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
             <View style={{ width: '100%', height: 58, borderRadius: 12, backgroundColor: theme.border }} />
           </PulseView>
         ) : customImageUri && !analysis ? (
-          <Text style={{color:theme.textMuted,padding:14}}>{isVietnamese?'Chưa phân tích được ảnh. Hãy thử lại.':'Image analysis failed. Please try again.'}</Text>
+          <View style={[styles.resultCard, {backgroundColor:theme.surface}]}>
+            <Text style={{color:theme.textMuted}}>{scanError}</Text>
+            <TouchableOpacity onPress={analyzePhoto} style={{paddingVertical:14}}>
+              <Text style={{color:theme.primaryLight,fontWeight:'700'}}>{isVietnamese ? 'Quét lại ảnh này' : 'Retry this photo'}</Text>
+            </TouchableOpacity>
+          </View>
         ) : (
           <FadeInView
               triggerKey={`${activeVisionSample}-${analysis?.title ?? ''}`}
@@ -410,11 +429,11 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
               { backgroundColor: theme.surface, borderColor: theme.border },
             ]}
           >
-            {analysis?.source !== 'gemini' && <Text style={{color:theme.secondary,marginBottom:8,fontSize:12}}>{customImageUri ? (isVietnamese?'Gemini chưa nhận diện được ảnh này.':'Gemini could not identify this photo.') : (isVietnamese?'Thông tin mẫu · Chọn ảnh thật để quét bằng AI':'Sample result · Choose a photo for AI analysis')}</Text>}
+            {!customImageUri && <Text style={{color:theme.secondary,marginBottom:8,fontSize:12}}>{isVietnamese ? 'Thông tin mẫu · Chọn ảnh thật để quét bằng AI' : 'Sample result · Choose a photo for AI analysis'}</Text>}
             <View style={styles.resultHeader}>
               <View style={[styles.categoryBadge, { backgroundColor: theme.blueLight }]}>
                 <Text style={[styles.categoryBadgeText, { color: theme.primaryLight }]}>
-                  {analysis ? (analysis.matchedPlace?.category ?? (isVietnamese ? 'Chưa khớp địa điểm' : 'No place match')) : currentSample.category}
+                  {analysis ? ((analysis.matchedPlace?.category === 'food' && isVietnamese ? 'Ẩm thực' : analysis.matchedPlace?.category) ?? (isVietnamese ? 'Chưa khớp địa điểm' : 'No place match')) : currentSample.category}
                 </Text>
               </View>
               <View style={styles.confidenceBadge}>
@@ -469,17 +488,10 @@ export const VisionScreen: React.FC<VisionScreenProps> = ({ onAddToItinerary, on
                       <Text style={[styles.matchedDistance, { color: theme.textMuted }]}>
                         •{' '}
                         {(() => {
-                          const distText = analysis?.matchedPlace
-                            ? formatDistance(
-                                calculateHaversineDistance(
-                                  userCoords.lat,
-                                  userCoords.lng,
-                                  analysis.matchedPlace.lat,
-                                  analysis.matchedPlace.lng
-                                )
-                              )
-                            : currentSample.matchedPlace.distance;
-                          return isVietnamese ? `Cách bạn ${distText}` : `${distText} away`;
+                          if (!userCoords || !analysis?.matchedPlace) return isVietnamese ? 'Chưa có khoảng cách' : 'Distance unavailable';
+                          const km = roadDistance(userCoords,analysis.matchedPlace);
+                          if (km == null) return isVietnamese ? 'Chưa có tuyến' : 'No route';
+                          return (isVietnamese ? 'Đường bộ ≈ ' : 'By road ≈ ') + formatDistance(km);
                         })()}
                       </Text>
                     </View>

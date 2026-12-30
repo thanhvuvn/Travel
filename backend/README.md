@@ -1,25 +1,17 @@
-# ViVu AI Backend
+# Vivu AI API
 
-Express + TypeScript + Prisma/PostgreSQL. Hướng dẫn đầy đủ, API contract và kết quả kiểm tra:
-[Hoan – backend core/auth/places](../docs/HOAN-BE-CORE.md).
+Express, TypeScript và Prisma kết nối PostgreSQL. Chạy lệnh trong thư mục `backend`. Xem [hướng dẫn cài đặt](../HUONG_DAN_CAI_DAT.md) để chọn giữa CSDL trống, bản sao SQL và CSDL đã triển khai.
 
-```powershell
-npm ci
-Copy-Item .env.example .env  # Chỉ khi chưa có .env; điền giá trị local riêng
-npm run prisma:generate
-# Chỉ sau khi xác nhận DATABASE_URL và DIRECT_URL là PostgreSQL local/test:
-npm run prisma:migrate
-npm run prisma:seed
-npm run dev
-```
+## Chạy cục bộ
 
-Bắt buộc cấu hình `JWT_SECRET` riêng ít nhất 32 bytes. `npm run build` rồi `npm start` chạy bản biên dịch.
-`npm run typecheck`, `npm test` kiểm tra code và HTTP contract; test dùng Prisma double, không kết nối database.
-Giữ nguyên migration ban đầu và toàn bộ quan hệ của Thành viên B/trưởng nhóm.
-Không dùng `prisma db push` hoặc `migrate reset` để cập nhật database có dữ liệu.
+1. Cài thư viện bằng `npm ci`. Tạo `.env` từ [mẫu](.env.example) và thay cấu hình kết nối cùng `JWT_SECRET`. Không ghi đè tệp có sẵn.
+2. Chạy `npm run prisma:generate`. Với CSDL trống, chạy `npx prisma migrate deploy`, tự đặt hai mật khẩu mẫu rồi chạy `npm run prisma:seed` theo mục 8 của hướng dẫn. Chỉ seed trên PostgreSQL thử nghiệm cục bộ.
+3. Chạy `npm run dev`. Kiểm tra `GET /api/health` và `GET /api/places` trên cổng 4000.
 
-Các routes cộng đồng/thống kê có sẵn được giữ nguyên: `/api/reviews`, `/api/suggestions`,
-`/api/reports`, `/api/admin/stats`. Các routes này còn cần trưởng nhóm gắn middleware phân quyền
-trước khi triển khai chung. Routes mới `/api/auth`, `/api/places`, `/api/users` đã áp dụng quyền theo contract bàn giao.
+## Kiểm thử và triển khai
 
-`POST /api/places/reset-seed` (admin) khôi phục 16 địa điểm mẫu trên DB local/test; giữ ID, quan hệ, dữ liệu người dùng và chỉ số review hiện có. Nút Khôi phục mẫu gốc trong Admin gọi endpoint này. Không chạy trên DB remote hoặc production.
+- `npm run typecheck`, `npm test` và `npm run build` kiểm tra kiểu dữ liệu, hành vi API và biên dịch TypeScript. `npm start` chạy máy chủ đã biên dịch.
+- Giữ thư mục `public/images` cùng cấp với `dist`. Chạy từ thư mục gốc của backend để Sharp đọc được ảnh tham chiếu.
+- `GET /api/changes` theo dõi địa điểm đang hiện và đánh giá đã duyệt. `GET /api/admin/changes` yêu cầu phiên quản trị. Truyền mã phiên bản qua `?since=` để chờ thay đổi. Khi hết thời gian chờ, client tiếp tục truy vấn.
+- `npm run places:import` bổ sung các điểm chưa có trong gói 28 địa điểm. Thao tác khôi phục danh mục mẫu chỉ áp dụng cho CSDL cục bộ. Không dùng `migrate reset` trên CSDL có dữ liệu cần giữ.
+- Cấu hình HTTPS, proxy, ảnh tải lên, Supabase và Gemini theo [hướng dẫn](../HUONG_DAN_CAI_DAT.md). Không đưa tệp môi trường, thông tin đăng nhập hay khóa dịch vụ vào Git.

@@ -1,103 +1,93 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
+import { AppState, Platform } from 'react-native';
+import * as Location from 'expo-location';
 
 export interface Coordinates {
   lat: number;
   lng: number;
 }
 
-/**
- * Tính khoảng cách giữa 2 toạ độ GPS bằng công thức Haversine (km)
- */
-export function calculateHaversineDistance(
-  lat1: number,
-  lon1: number,
-  lat2: number,
-  lon2: number
-): number {
-  const R = 6371; // Bán kính Trái Đất (km)
-  const dLat = deg2rad(lat2 - lat1);
-  const dLon = deg2rad(lon2 - lon1);
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(deg2rad(lat1)) *
-      Math.cos(deg2rad(lat2)) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
+type Fix = {coords: Coordinates | null; state: 'idle'|'loading'|'ready'|'denied'|'disabled'|'inaccurate'|'error'};
+let fix: Fix = {coords:null,state:'idle'};
+let pending: Promise<Coordinates | null> | undefined;
+let generation = 0;
+const listeners = new Set<() => void>();
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+};
+const snapshot = () => fix;
+function publish(state: Fix['state'], coords: Coordinates | null = null) {
+  fix = {state,coords};
+  listeners.forEach(notify => notify());
+  return coords;
 }
 
-function deg2rad(deg: number): number {
-  return deg * (Math.PI / 180);
+function locate(prompt: boolean): Promise<Coordinates | null> {
+  if (pending) return pending;
+  const ticket = ++generation;
+  const update = (state: Fix['state'], coords?: Coordinates) =>
+    generation === ticket ? publish(state,coords) : null;
+  pending = (async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const permission = prompt
+        ? await Location.requestForegroundPermissionsAsync()
+        : await Location.getForegroundPermissionsAsync();
+      if (!permission.granted) return update(permission.status === 'denied' ? 'denied' : 'idle');
+      if (!await Location.hasServicesEnabledAsync()) return update('disabled');
+      if (!fix.coords) update('loading');
+      const point = await Promise.race([
+        Platform.OS === 'web'
+          ? new Promise<GeolocationPosition>((resolve,reject) =>
+            navigator.geolocation.getCurrentPosition(resolve,reject,{maximumAge:0,enableHighAccuracy:true,timeout:17000}))
+          : Location.getCurrentPositionAsync({accuracy:Location.Accuracy.High}),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Timeout')), 18000); }),
+      ]);
+      const {latitude:lat,longitude:lng,accuracy} = point.coords;
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(point.timestamp)
+        || Date.now()-point.timestamp > 60000 || accuracy == null || accuracy > 150) return update('inaccurate');
+      return update('ready',{lat,lng});
+    } catch { return update('error'); }
+    finally { clearTimeout(timer); if (generation === ticket) pending = undefined; }
+  })();
+  return pending;
 }
 
-/** Tọa độ trung tâm Đà Nẵng (chỉ dùng làm điểm neo dự phòng khi thiết bị chưa cấp quyền GPS) */
-export const DANANG_DEFAULT_CENTER: Coordinates = { lat: 16.068, lng: 108.2215 };
-
-let cachedLiveCoords: Coordinates | null = null;
-
-/**
- * Hook lấy tọa độ GPS thật từ trình duyệt / thiết bị (Geolocation API).
- * Tự động fallback về trung tâm Đà Nẵng nếu chưa cấp quyền hoặc không hỗ trợ.
- */
+const refreshLocation = () => locate(true);
+let users = 0;
+let stop: (() => void) | undefined;
 export function useUserLocation() {
-  const [coords, setCoords] = useState<Coordinates>(cachedLiveCoords ?? DANANG_DEFAULT_CENTER);
-  const [isLiveGps, setIsLiveGps] = useState<boolean>(cachedLiveCoords !== null);
-  const [gpsDenied, setGpsDenied] = useState<boolean>(false);
-
-  const refreshLocation = useCallback(() => {
-    const geo = (
-      globalThis as unknown as {
-        navigator?: {
-          geolocation?: {
-            getCurrentPosition: (
-              success: (pos: { coords: { latitude: number; longitude: number } }) => void,
-              error?: (err: { code?: number }) => void,
-              options?: { enableHighAccuracy?: boolean; timeout?: number; maximumAge?: number }
-            ) => void;
-          };
-        };
-      }
-    ).navigator?.geolocation;
-
-    if (!geo) return;
-
-    const onSuccess = (pos: { coords: { latitude: number; longitude: number } }) => {
-      const next = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-      cachedLiveCoords = next;
-      setCoords(next);
-      setIsLiveGps(true);
-      setGpsDenied(false);
-    };
-
-    geo.getCurrentPosition(
-      onSuccess,
-      (err) => {
-        if (err?.code === 1) {
-          setGpsDenied(true);
-          return;
-        }
-        // Trên PC/Laptop không có chip GPS, highAccuracy có thể timeout -> thử lại bằng định vị Wi-Fi/mạng
-        geo.getCurrentPosition(
-          onSuccess,
-          () => {},
-          { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
-        );
-      },
-      { enableHighAccuracy: true, timeout: 5000, maximumAge: 60000 }
-    );
-  }, []);
-
+  const current = useSyncExternalStore(subscribe,snapshot,snapshot);
   useEffect(() => {
-    refreshLocation();
-  }, [refreshLocation]);
-
-  return { coords, isLiveGps, gpsDenied, refreshLocation };
+    if (++users === 1) {
+      let interval: ReturnType<typeof setInterval> | undefined;
+      const pause = () => {
+        clearInterval(interval);
+        generation++;
+        pending = undefined;
+        publish('idle');
+      };
+      const resume = () => {
+        clearInterval(interval);
+        void locate(false);
+        interval = setInterval(() => { if (fix.coords) void locate(false); }, 60000);
+      };
+      const sub = AppState.addEventListener('change', state => {
+        if (state === 'active') resume();
+        else if (state === 'background') pause();
+      });
+      if (AppState.currentState !== 'background') resume();
+      stop = () => { sub.remove(); pause(); };
+    }
+    return () => { if (--users === 0) stop?.(); };
+  }, []);
+  return {coords:current.coords, isLiveGps:!!current.coords, gpsState:current.state, refreshLocation};
 }
 
 export function formatDistance(km: number): string {
   if (km < 1) {
-    return `${Math.round(km * 1000)}m`;
+    return `${Math.round(km * 1000)} m`;
   }
-  return `${km.toFixed(1)}km`;
+  return `${km.toFixed(1)} km`;
 }

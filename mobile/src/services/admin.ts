@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useLiveChanges } from './useLiveChanges';
+import { useCallback, useEffect, useState } from 'react';
 import { API_BASE_URL, apiRequest, currentSession, checkTransport } from './api';
 import { ManagedUser, Place, PlaceReport, PlaceSuggestion, Review } from '../types';
 
@@ -16,8 +17,9 @@ export function useAdminData(kind: Kind, page: number, filters: Record<string, s
   const [result, setResult] = useState<{ key: string; data?: Page; error?: string }>();
   const query = new URLSearchParams(filters).toString();
   const base = '/admin/list/' + kind + '?' + query + '&page=';
-  const key = base + page + ':' + version;
-  const refresh = () => bump(v => v + 1);
+  const key = base + page;
+  const refresh = useCallback(() => bump(v => v + 1), []);
+  useLiveChanges('/admin/changes', true, refresh);
 
   useEffect(() => {
     let active = true;
@@ -47,7 +49,7 @@ export function useAdminData(kind: Kind, page: number, filters: Record<string, s
       }).catch(e => { if (active) setResult({ key, error: e.message }); });
     }, filters.q ? 240 : 0);
     return () => { active = false; clearTimeout(timer); };
-  }, [base, page, key, kind, filters.q, changePage]);
+  }, [base, page, key, kind, filters.q, changePage, version]);
 
   const current = result?.key === key ? result : undefined;
   const data = current?.data;

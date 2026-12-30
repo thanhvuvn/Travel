@@ -40,11 +40,11 @@ export function AdminOverview({ openQueue, inbox }: { inbox?: Inbox; openQueue: 
     let active = true;
     communityApi.getAdminStats().then(({ data, message }) => {
       if (!active) return;
-      if (data?.dailyCalls?.length === 30 && data.previousWeek?.length === 7 && data.weeklyCalls?.length === 7) setStats(data);
+      if (data?.dailyCalls?.length === 30 && data.previousWeek?.length === 7 && data.weeklyCalls?.length === 7) { setStats(data); setError(''); }
       else setError(message || 'Chưa nhận đủ dữ liệu thống kê.');
     });
     return () => { active = false; };
-  }, [retry]);
+  }, [retry, inbox]);
   const card = [styles.card, { backgroundColor: theme.surface, borderColor: theme.border }];
   if (error) return <TouchableOpacity style={card} onPress={() => { setError(''); setRetry(r => r + 1); }}>
     <Text style={{ color: theme.primaryLight }}>{error} Nhấn để thử lại.</Text>
